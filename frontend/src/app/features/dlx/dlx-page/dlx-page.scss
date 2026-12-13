@@ -1,0 +1,112 @@
+.pequeno {
+  font-size: 0.82rem;
+  color: var(--tinta-3);
+  margin-top: 8px;
+}
+
+.tabela--compacta {
+  font-size: 0.82rem;
+}
+
+.papel {
+  font-size: 0.78rem;
+  color: var(--tinta-3);
+  margin-top: 2px;
+}
+
+.limite {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.eventos-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.eventos-rolagem {
+  margin-top: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+
+  &:focus-visible {
+    outline: 2px solid var(--cor-tipo);
+    outline-offset: 2px;
+  }
+}
+
+.eventos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.evento {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--linha-forte);
+  background: var(--superficie-2);
+  border-radius: 0 var(--raio) var(--raio) 0;
+  font-size: 0.82rem;
+
+  &[data-tipo-evento='REJEICAO'],
+  &[data-tipo-evento='NACK'],
+  &[data-tipo-evento='ERRO'] {
+    border-left-color: var(--perigo);
+  }
+
+  &[data-tipo-evento='REPUBLICADA'] {
+    border-left-color: var(--alerta);
+  }
+
+  &[data-tipo-evento='ACK'] {
+    border-left-color: var(--ok);
+  }
+}
+
+.evento__detalhe {
+  flex-basis: 100%;
+  color: var(--tinta-2);
+}
+
+.dlq {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.dlq__item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-left: 4px solid var(--cor-tipo);
+  border-radius: var(--raio);
+}
+
+.dlq__topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dlq__corpo {
+  font-weight: 650;
+  word-break: break-all;
+}
+
+.dlq__resumo {
+  margin: 0;
+  font-size: 0.88rem;
+}

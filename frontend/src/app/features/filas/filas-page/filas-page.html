@@ -1,0 +1,559 @@
+<app-pagina-cabecalho tipo="fila" caminho="lab.tarefas.emails" titulo="Filas e consumo">
+  <p>
+    A loja enfileira os e-mails a enviar em <code>lab.tarefas.emails</code>, e dois trabalhadores de
+    velocidades diferentes os consomem. Aqui você vê a diferença entre <strong>puxar</strong> uma
+    mensagem (<code>basic.get</code>) e <strong>assinar</strong> a fila
+    (<code>basic.consume</code>), o contrato do <strong>ack</strong> (sem confirmação a mensagem
+    volta) e como o <strong>prefetch</strong> (<code>basic.qos</code>) decide quantas mensagens cada
+    consumidor segura ao mesmo tempo.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>
+          Clique em <em>Publicar tarefas</em> (20) e consuma uma com <em>Obter uma mensagem</em>
+          (<code>basic.get</code>).
+        </li>
+        <li>
+          Ligue os consumidores A (lento) e B (rápido) com prefetch 10; publique 20 de novo. Depois
+          mude o prefetch para 1, clique em <em>Ligar consumidores A e B</em> e repita.
+        </li>
+        <li>
+          Escolha <code>basic.nack requeue=true</code>, obtenha uma mensagem e obtenha de novo: a
+          mesma volta com <code>redelivered=true</code>.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> com prefetch alto o consumidor lento acumula mensagens pendentes
+        enquanto o rápido fica parado; com prefetch 1 a distribuição fica justa (o rápido recebe a
+        maior parte).
+      </p>
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-fila">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-fila">
+          Fila <code>{{ fila }}</code>
+        </h2>
+        <button
+          type="button"
+          class="botao botao--mini"
+          (click)="atualizarEstado()"
+          [disabled]="lendoEstado()"
+        >
+          {{ lendoEstado() ? 'Lendo…' : 'Atualizar estado' }}
+        </button>
+      </div>
+
+      @if (estado(); as e) {
+        <dl class="metricas" aria-live="polite">
+          <div>
+            <dt>Mensagens</dt>
+            <dd>{{ e.mensagens }}</dd>
+          </div>
+          <div>
+            <dt>Prontas (ready)</dt>
+            <dd>{{ e.prontas }}</dd>
+          </div>
+          <div>
+            <dt>Sem ack (unacked)</dt>
+            <dd>{{ e.naoConfirmadas }}</dd>
+          </div>
+          <div>
+            <dt>Consumidores</dt>
+            <dd>{{ e.consumidores.length }}</dd>
+          </div>
+          <div>
+            <dt>Tipo</dt>
+            <dd>{{ e.tipo }}</dd>
+          </div>
+          <div>
+            <dt>Flags</dt>
+            <dd class="flags">
+              {{ e.duravel ? 'durável' : 'transiente' }}
+              @if (e.exclusiva) {
+                · exclusiva
+              }
+              @if (e.autoDelete) {
+                · auto-delete
+              }
+            </dd>
+          </div>
+          <div>
+            <dt>Policy</dt>
+            <dd>{{ e.politica ?? '—' }}</dd>
+          </div>
+        </dl>
+        @if (e.consumidores.length) {
+          <div
+            class="rolagem-x consumidores-fila"
+            tabindex="0"
+            role="region"
+            aria-label="Tabela: consumidores da fila segundo a API"
+          >
+            <table class="tabela tabela--compacta">
+              <thead>
+                <tr>
+                  <th scope="col">Consumer tag</th>
+                  <th scope="col" class="num">Prefetch</th>
+                  <th scope="col">Ack</th>
+                  <th scope="col">Ativo</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of e.consumidores; track c.tag) {
+                  <tr>
+                    <td class="mono">{{ c.tag }}</td>
+                    <td class="mono num">{{ c.prefetch }}</td>
+                    <td>{{ c.ackManual ? 'manual' : 'automático' }}</td>
+                    <td>{{ c.ativo ? 'sim' : 'não' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <p class="pequeno">
+          Os números da API de gerenciamento chegam com até 5 s de atraso (intervalo de coleta das
+          estatísticas).
+        </p>
+      } @else if (!erro()) {
+        <p class="vazio">Lendo o estado da fila…</p>
+      }
+
+      <div class="formulario acoes--rodape">
+        <label class="campo campo--curto">
+          <span>Quantidade</span>
+          <input
+            type="number"
+            min="1"
+            max="1000"
+            [value]="quantidade()"
+            (input)="quantidade.set(numeroDe($event, 20))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="publicar()"
+          [disabled]="ocupadoFila()"
+        >
+          Publicar tarefas
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="purgar()"
+          [disabled]="ocupadoFila()"
+        >
+          Purgar a fila
+        </button>
+      </div>
+
+      <div class="mensagens acoes--rodape" aria-live="polite">
+        @if (publicacao(); as p) {
+          <p class="ok-msg">
+            {{ p.publicadas }} publicadas pela default exchange com routing key
+            <code>{{ fila }}</code>; {{ p.confirmadas }} confirmadas pelo broker (publisher
+            confirms)
+            @if (p.nacks) {
+              , {{ p.nacks }} nacks
+            }
+            .
+          </p>
+        }
+        @if (mensagemPurga(); as m) {
+          <p class="ok-msg">{{ m }}</p>
+        }
+        @if (erro(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-get">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-get">Puxar uma mensagem (basic.get)</h2>
+        <span class="painel__nota">e decidir o que fazer com ela</span>
+      </div>
+
+      <fieldset class="opcoes">
+        <legend>Depois de receber</legend>
+        @for (a of acoes; track a.acao) {
+          <label class="campo-check">
+            <input
+              type="radio"
+              name="acao-entrega"
+              [value]="a.acao"
+              [checked]="acao() === a.acao"
+              (change)="acao.set(a.acao)"
+            />
+            <span
+              ><code>{{ a.rotulo }}</code> <span class="fraco">{{ a.explicacao }}</span></span
+            >
+          </label>
+        }
+      </fieldset>
+
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="obter()"
+          [disabled]="obtendo()"
+        >
+          Obter uma mensagem
+        </button>
+      </div>
+
+      <div class="resultado" aria-live="polite">
+        @if (ultimaObtencao(); as o) {
+          <span class="resultado__rotulo">Último basic.get</span>
+          <p class="descricao-obtencao">
+            @if (o.mensagem?.redelivered) {
+              <span class="badge badge--alerta">redelivered=true</span>
+            } @else if (o.mensagem) {
+              <span class="badge">redelivered=false</span>
+            } @else {
+              <span class="badge">vazia</span>
+            }
+            {{ descricaoObtencao() }}
+          </p>
+          @if (o.mensagem; as m) {
+            <dl class="pares">
+              <dt>exchange</dt>
+              <dd class="mono">{{ m.exchange === '' ? '"" (default exchange)' : m.exchange }}</dd>
+              <dt>routing key</dt>
+              <dd class="mono">{{ m.routingKey }}</dd>
+              <dt>delivery tag</dt>
+              <dd class="mono">{{ m.deliveryTag ?? '—' }}</dd>
+              <dt>delivery mode</dt>
+              <dd class="mono">
+                {{ m.propriedades?.deliveryMode ?? '—' }}
+                {{ m.propriedades?.deliveryMode === 2 ? '(persistente)' : '' }}
+              </dd>
+            </dl>
+          }
+        } @else {
+          <p class="fraco">Nenhum basic.get ainda.</p>
+        }
+      </div>
+
+      @if (obtencoes().length > 1) {
+        <h3 class="subtitulo acoes--rodape">Anteriores</h3>
+        <ol class="historico">
+          @for (o of obtencoes().slice(1); track $index) {
+            <li>
+              <code>{{ o.mensagem?.corpo ?? '(vazia)' }}</code>
+              <span class="fraco">{{ o.acao }}</span>
+              @if (o.mensagem?.redelivered) {
+                <span class="badge badge--alerta">redelivered</span>
+              }
+            </li>
+          }
+        </ol>
+      }
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-consumidores">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-consumidores">
+          Consumidores simulados (basic.consume)
+        </h2>
+        <span class="painel__nota">SSE: {{ sessao.estado() }}</span>
+      </div>
+
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Prefetch</span>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            [value]="prefetch()"
+            (input)="prefetch.set(numeroDe($event, 10))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>A: ms por mensagem</span>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="100"
+            [value]="atrasoA()"
+            (input)="atrasoA.set(numeroDe($event, 1500))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>B: ms por mensagem</span>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="100"
+            [value]="atrasoB()"
+            (input)="atrasoB.set(numeroDe($event, 200))"
+          />
+        </label>
+        <label class="campo">
+          <span>Modo</span>
+          <select (change)="modo.set($any(valorDe($event)))">
+            @for (m of modos; track m.modo) {
+              <option [value]="m.modo" [selected]="modo() === m.modo">{{ m.rotulo }}</option>
+            }
+          </select>
+        </label>
+      </div>
+
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="ligarConsumidores()"
+          [disabled]="ligando()"
+        >
+          Ligar consumidores A e B
+        </button>
+        <button
+          type="button"
+          class="botao"
+          (click)="pararConsumidores()"
+          [disabled]="ligando() || !sessao.consumidores().length"
+        >
+          Parar consumidores
+        </button>
+        <button type="button" class="botao botao--fantasma" (click)="sessao.limparEventos()">
+          Limpar eventos
+        </button>
+      </div>
+      <p class="pequeno">
+        Ligar de novo recria os dois com o prefetch e o atraso atuais (basic.cancel + basic.qos +
+        basic.consume).
+      </p>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroConsumidores(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      @if (sessao.consumidores().length) {
+        <div class="grade-2 cartoes-consumidor">
+          @for (c of sessao.consumidores(); track c.nome) {
+            <article class="cartao-consumidor" [attr.aria-label]="'Consumidor ' + c.nome">
+              <h3>
+                {{ c.nome }}
+                <span class="fraco"
+                  >prefetch {{ c.prefetch }} · {{ c.atrasoMs }} ms · {{ c.modo }}</span
+                >
+              </h3>
+              <dl class="metricas">
+                <div>
+                  <dt>Recebidas</dt>
+                  <dd>{{ c.recebidas }} ({{ parcelas()[c.nome] ?? 0 }}%)</dd>
+                </div>
+                <div>
+                  <dt>Confirmadas</dt>
+                  <dd>{{ c.confirmadas }}</dd>
+                </div>
+                <div>
+                  <dt>Rejeitadas</dt>
+                  <dd>{{ c.rejeitadas }}</dd>
+                </div>
+                <div>
+                  <dt>Pendentes (sem ack)</dt>
+                  <dd>{{ c.pendentes }}</dd>
+                </div>
+              </dl>
+              <div
+                class="barra"
+                role="img"
+                [attr.aria-label]="
+                  c.nome + ' recebeu ' + (parcelas()[c.nome] ?? 0) + '% das entregas'
+                "
+              >
+                <span [style.width.%]="parcelas()[c.nome] ?? 0"></span>
+              </div>
+            </article>
+          }
+        </div>
+      } @else {
+        <p class="vazio">Nenhum consumidor ligado.</p>
+      }
+
+      <h3 class="subtitulo acoes--rodape">Eventos (mais recentes primeiro)</h3>
+      <div class="eventos" tabindex="0" role="region" aria-label="Eventos dos consumidores">
+        <ol>
+          @for (e of ultimosEventos(); track $index) {
+            <li [attr.data-evento]="e.tipo">
+              <span
+                class="badge"
+                [class.badge--ok]="e.tipo === 'ACK'"
+                [class.badge--alerta]="e.tipo === 'NACK' || e.tipo === 'REJEICAO'"
+                >{{ e.tipo }}</span
+              >
+              <span class="mono">{{ descreverEvento(e) }}</span>
+            </li>
+          } @empty {
+            <li class="fraco">Sem eventos ainda.</li>
+          }
+        </ol>
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-declarar">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-declarar">Declarar uma fila de teste</h2>
+        <span class="painel__nota">queue.declare: durable, exclusive, auto-delete</span>
+      </div>
+
+      <div class="formulario">
+        <label class="campo campo--largo">
+          <span>Nome da fila</span>
+          <input
+            type="text"
+            class="mono"
+            spellcheck="false"
+            [value]="nomeTeste()"
+            [attr.aria-invalid]="erroNome() ? 'true' : null"
+            aria-describedby="erro-nome-fila"
+            (input)="nomeTeste.set(valorDe($event))"
+            (keydown.enter)="declarar()"
+          />
+        </label>
+        <label class="campo-check">
+          <input type="checkbox" [checked]="duravel()" (change)="duravel.set(marcadoDe($event))" />
+          durável
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="exclusiva()"
+            (change)="exclusiva.set(marcadoDe($event))"
+          />
+          exclusiva
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="autoDelete()"
+            (change)="autoDelete.set(marcadoDe($event))"
+          />
+          auto-delete
+        </label>
+      </div>
+      <p class="erro-campo" id="erro-nome-fila" aria-live="polite">{{ erroNome() ?? '' }}</p>
+
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="declarar()"
+          [disabled]="declarando() || !!erroNome()"
+        >
+          Declarar fila
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="removerTeste()"
+          [disabled]="declarando() || !!erroNome()"
+        >
+          Apagar fila de teste
+        </button>
+      </div>
+
+      <div class="mensagens acoes--rodape" aria-live="polite">
+        @if (declaracao(); as d) {
+          <div [class]="d.dados.existeAposFecharConexao ? 'ok-msg' : 'aviso-msg'">
+            <strong>
+              {{ d.dados.nome }}:
+              {{
+                d.dados.existeAposFecharConexao
+                  ? 'existe após fechar a conexão'
+                  : 'não existe mais após fechar a conexão'
+              }}
+            </strong>
+            <p>{{ explicacao() }}</p>
+          </div>
+        }
+        @if (remocao(); as r) {
+          <p class="ok-msg">
+            {{ r.nome }}: {{ r.removido ? 'apagada (queue.delete)' : 'não existia' }}.
+          </p>
+        }
+        @if (erroDeclaracao(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-filas">
+    <h2 id="conceito-filas">Conceito</h2>
+
+    <h3>A default exchange</h3>
+    <p>
+      O botão <em>Publicar tarefas</em> não usa binding nenhum: ele publica na
+      <strong>default exchange</strong> (nome vazio, <code>""</code>) com a
+      <em>routing key</em> igual ao nome da fila. Toda fila nasce ligada a ela por esse nome, de
+      forma implícita (veja os bindings com <code>source: ""</code> em
+      <code>GET /api/bindings/lab</code>). Parece que publicamos "direto na fila", mas ainda é
+      exchange → fila.
+    </p>
+
+    <h3>basic.get × basic.consume</h3>
+    <p>
+      <code>basic.get</code> é <em>polling</em>: uma ida e volta por mensagem.
+      <code>basic.consume</code> é uma assinatura: o broker <em>empurra</em> as mensagens
+      (<code>basic.deliver</code>) assim que chegam, até o limite do prefetch. Em produção use
+      consume.
+    </p>
+
+    <h3>Ack é o contrato</h3>
+    <ul>
+      <li><code>basic.ack</code>: processada, pode apagar.</li>
+      <li>
+        <code>basic.nack requeue=true</code> / <code>basic.reject requeue=true</code>: devolve à
+        fila; a próxima entrega vem com <code>redelivered=true</code>.
+      </li>
+      <li>
+        <code>basic.reject requeue=false</code>: descarta, ou manda para a dead letter exchange se a
+        fila tiver uma (aqui, pela policy <code>lab-dlx</code>).
+      </li>
+      <li>Se o consumidor cai sem ack, tudo que ele segurava volta para a fila.</li>
+    </ul>
+
+    <h3>Prefetch (basic.qos)</h3>
+    <p>
+      O broker distribui em rodízio e empurra até <em>prefetch</em> mensagens sem ack para cada
+      consumidor. Com prefetch 10, o lento recebe 10 de uma vez e o rápido fica ocioso esperando;
+      com prefetch 1, cada um só recebe a próxima quando confirma a anterior: trabalho justo.
+    </p>
+
+    <h3>Flags da fila</h3>
+    <ul>
+      <li><strong>durável</strong>: a definição sobrevive a um reinício do broker.</li>
+      <li>
+        <strong>exclusiva</strong>: pertence à conexão que a declarou e some quando ela fecha.
+      </li>
+      <li><strong>auto-delete</strong>: apagada quando o último consumidor cancela.</li>
+    </ul>
+
+    <h3>Comparando com o LMOVE do valkey-lab</h3>
+    <p>
+      No valkey-lab a fila de tarefas era uma lista: <code>LPUSH</code> para produzir e
+      <code>LMOVE</code> para uma lista "em processamento", que o próprio trabalhador precisava
+      limpar (e alguém precisava varrer se ele morresse). Não há ack nativo, nem reentrega
+      automática, nem prefetch. No RabbitMQ o broker controla o que está sem ack, por canal, e
+      devolve sozinho quando a conexão cai.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+  </aside>
+</div>

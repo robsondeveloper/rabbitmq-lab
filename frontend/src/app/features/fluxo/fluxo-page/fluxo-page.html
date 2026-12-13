@@ -1,0 +1,518 @@
+<app-pagina-cabecalho
+  tipo="fluxo"
+  caminho="x-max-priority · connection.blocked"
+  titulo="Prioridades e controle de fluxo"
+>
+  <p>
+    Pedidos <strong>VIP</strong> furando a fila (<code>x-max-priority</code> na fila clássica,
+    prioridade estrita na quorum queue), consumidores concorrendo pela mesma fila (<code
+      >x-priority</code
+    >
+    e <em>single active consumer</em>) e o freio do broker: quando a memória passa do limite, ele
+    <strong>bloqueia todos os publicadores</strong>
+    (<code>connection.blocked</code>) até a situação normalizar.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>
+          Publique 20 pedidos normais e 3 VIP antes de ligar o consumidor; depois consuma e veja a
+          ordem.
+        </li>
+        <li>
+          Ligue dois consumidores numa fila com <em>single active consumer</em>
+          (<code>lab.pedidos.sac</code>) e derrube o ativo.
+        </li>
+        <li>
+          Rode <code>{{ comandoLigar }}</code>, tente publicar e depois restaure o valor (<code
+            >… set_vm_memory_high_watermark 0.6</code
+          >).
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> com o alarme de memória ligado o broker bloqueia
+        <strong>todos</strong> os publicadores; a tela mostra o evento
+        <code>connection.blocked</code> que o backend recebeu.
+      </p>
+    </div>
+
+    <!-- Prioridade ------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-prioridade">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-prioridade">Pedidos VIP furando a fila</h2>
+        <span class="painel__nota">VIP = priority 9</span>
+      </div>
+      <div class="formulario">
+        <label class="campo campo--largo">
+          <span>Fila</span>
+          <select (change)="escolherFila($event)">
+            @for (f of filasPrioridade; track f) {
+              <option [value]="f" [selected]="filaPrioridade() === f">
+                {{ f }} ({{ f.endsWith('quorum') ? 'quorum' : 'clássica, x-max-priority 10' }})
+              </option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--curto">
+          <span>Normais</span>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            [value]="normais()"
+            (input)="normais.set(numeroDe($event, 20))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>VIP</span>
+          <input
+            type="number"
+            min="0"
+            max="20"
+            [value]="vip()"
+            (input)="vip.set(numeroDe($event, 3))"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--tipo"
+          (click)="publicarPrioridade()"
+          [disabled]="publicandoPrioridade()"
+        >
+          {{ publicandoPrioridade() ? 'Publicando…' : 'Publicar normais e VIP' }}
+        </button>
+        <button
+          type="button"
+          class="botao"
+          (click)="consumirPrioridade()"
+          [disabled]="consumindo()"
+        >
+          {{ consumindo() ? 'Consumindo…' : 'Consumir e ver a ordem' }}
+        </button>
+      </div>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroPrioridade(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+        @if (publicacaoPrioridade(); as p) {
+          <p class="ok-msg">
+            {{ p.publicadas }} publicadas ({{ p.confirmadas }} confirmadas) em
+            <code>{{ p.destino }}</code>. Nenhum consumidor ligado: elas esperam na fila.
+          </p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (consumo(); as c) {
+          <div class="resultado">
+            <span class="resultado__rotulo">
+              Ordem de saída de {{ c.fila }}: {{ c.obtidas }} obtidas,
+              {{ c.restantes ?? 0 }} restantes
+            </span>
+            @if (analise(); as a) {
+              @if (!c.obtidas) {
+                <p class="vazio">A fila estava vazia: publique primeiro.</p>
+              } @else if (a.posicoesVip.length && a.vipsPrimeiro) {
+                <p class="ok-msg">
+                  Os {{ a.posicoesVip.length }} VIP saíram primeiro (posições
+                  {{ a.posicoesVip.join(', ') }}), embora publicados depois dos normais.
+                </p>
+              } @else if (a.posicoesVip.length) {
+                <p class="aviso-msg">
+                  VIP nas posições {{ a.posicoesVip.join(', ') }}: parte da fila já estava em
+                  memória na ordem de chegada ou havia mensagens antigas.
+                </p>
+              }
+            }
+            <div
+              class="ordem-rolagem"
+              tabindex="0"
+              role="region"
+              aria-label="Lista: ordem de saída das mensagens"
+            >
+              <ol class="ordem">
+                @for (l of linhasConsumo(); track l.posicao) {
+                  <li [class.ordem__vip]="l.vip">
+                    <span class="mono fraco">{{ l.posicao }}.</span>
+                    <code>{{ l.corpo }}</code>
+                    @if (l.vip) {
+                      <span class="badge badge--tipo"
+                        >VIP · priority {{ l.prioridade ?? '—' }}</span
+                      >
+                    } @else {
+                      <span class="badge">normal · priority {{ l.prioridade ?? '—' }}</span>
+                    }
+                  </li>
+                }
+              </ol>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Single active consumer ------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-sac">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-sac">Single active consumer</h2>
+        <button type="button" class="botao botao--mini" (click)="carregarSac()">
+          Atualizar fila
+        </button>
+      </div>
+      <p class="painel__nota">
+        <code>{{ filaSac }}</code> (quorum, <code>x-single-active-consumer=true</code>): vários
+        consumidores registrados, só um recebe. Com <code>x-priority</code>, o de maior prioridade
+        vira o ativo.
+      </p>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>x-priority de sac-A</span>
+          <input
+            type="number"
+            min="-10"
+            max="10"
+            [value]="prioridadeA()"
+            (input)="prioridadeA.set(numeroDe($event, 0))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>x-priority de sac-B</span>
+          <input
+            type="number"
+            min="-10"
+            max="10"
+            [value]="prioridadeB()"
+            (input)="prioridadeB.set(numeroDe($event, 0))"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--tipo"
+          (click)="ligarSac()"
+          [disabled]="ligandoSac() || consumidoresSac().length > 0"
+        >
+          Ligar dois consumidores
+        </button>
+        <button type="button" class="botao" (click)="publicarSac()" [disabled]="publicandoSac()">
+          Publicar 10 pedidos na fila SAC
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="derrubarAtivo()"
+          [disabled]="!consumidoresSac().length"
+        >
+          Derrubar o consumidor ativo
+        </button>
+        <button
+          type="button"
+          class="botao botao--fantasma"
+          (click)="pararSac()"
+          [disabled]="!consumidoresSac().length"
+        >
+          Parar os consumidores
+        </button>
+      </div>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroSac(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+        @if (avisoSac(); as aviso) {
+          <p class="aviso-msg">{{ aviso }}</p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (estadoSac(); as e) {
+          <dl class="metricas">
+            <div>
+              <dt>Consumidor ativo</dt>
+              <dd>{{ nomeAtivo() ?? tagAtiva() ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt>Consumidores</dt>
+              <dd>{{ e.consumidores.length }}</dd>
+            </div>
+            <div>
+              <dt>Prontas</dt>
+              <dd>{{ e.prontas }}</dd>
+            </div>
+            <div>
+              <dt>Não confirmadas</dt>
+              <dd>{{ e.naoConfirmadas }}</dd>
+            </div>
+          </dl>
+          <div
+            class="rolagem-x"
+            tabindex="0"
+            role="region"
+            aria-label="Tabela: consumidores da fila SAC"
+          >
+            <table class="tabela tabela--compacta">
+              <thead>
+                <tr>
+                  <th scope="col">Consumidor</th>
+                  <th scope="col">Situação</th>
+                  <th scope="col" class="num">x-priority</th>
+                  <th scope="col" class="num">Prefetch</th>
+                  <th scope="col" class="num">Entregas vistas</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of e.consumidores; track c.tag) {
+                  <tr>
+                    <td>
+                      <code>{{ c.tag }}</code>
+                    </td>
+                    <td>
+                      @if (c.ativo) {
+                        <span class="badge badge--ok">ativo</span>
+                      } @else {
+                        <span class="badge">em espera</span>
+                      }
+                    </td>
+                    <td class="num">{{ c.prioridade ?? 0 }}</td>
+                    <td class="num">{{ c.prefetch }}</td>
+                    <td class="num">
+                      @for (s of consumidoresSac(); track s.nome) {
+                        @if (s.tag === c.tag) {
+                          {{ entregasSac()[s.nome] ?? 0 }}
+                        }
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="5" class="vazio">Nenhum consumidor na fila.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="fraco nota-atraso">A API de gerenciamento atualiza estes números a cada 5 s.</p>
+        }
+      </div>
+    </section>
+
+    <!-- Alarmes ---------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-alarmes">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-alarmes">Alarme de memória e connection.blocked</h2>
+        <button
+          type="button"
+          class="botao botao--mini"
+          (click)="carregarAlarmes()"
+          [disabled]="carregandoAlarmes()"
+        >
+          {{ carregandoAlarmes() ? 'Lendo…' : 'Atualizar alarmes' }}
+        </button>
+      </div>
+      <p class="painel__nota">Atualizado sozinho a cada 3 s (fora do terminal).</p>
+
+      <div aria-live="polite">
+        @if (alarmes(); as a) {
+          <p class="situacao">
+            @if (a.conexaoBloqueada) {
+              <span class="badge badge--perigo">BLOQUEADA</span>
+              Conexão de publicação do backend bloqueada{{ a.motivo ? ': ' + a.motivo : ''
+              }}{{ a.desde ? ' desde ' + formatarData(a.desde) : '' }}.
+            } @else if (algumAlarme()) {
+              <span class="badge badge--alerta">ALARME</span>
+              Há alarme ligado num nó; a próxima publicação será bloqueada.
+            } @else {
+              <span class="badge badge--ok">LIVRE</span>
+              Nenhum alarme: publicações liberadas.
+            }
+          </p>
+          <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: memória por nó">
+            <table class="tabela tabela--compacta">
+              <thead>
+                <tr>
+                  <th scope="col">Nó</th>
+                  <th scope="col">Memória usada / limite</th>
+                  <th scope="col">Uso</th>
+                  <th scope="col">Alarmes</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (n of a.nos; track n.nome) {
+                  <tr>
+                    <td>
+                      <code>{{ n.nome }}</code>
+                    </td>
+                    <td class="mono">
+                      {{ formatarBytes(n.memoriaUsadaBytes) }} /
+                      {{ formatarBytes(n.memoriaLimiteBytes) }}
+                    </td>
+                    <td>
+                      <span class="uso">
+                        <span
+                          class="uso__barra"
+                          [class.uso__barra--alarme]="n.alarmeMemoria"
+                          role="meter"
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                          [attr.aria-valuenow]="larguraMemoria(usoMemoria(n))"
+                          [attr.aria-label]="
+                            'Memória de ' + n.nome + ': ' + textoUso(usoMemoria(n)) + ' do limite'
+                          "
+                        >
+                          <span [style.width.%]="larguraMemoria(usoMemoria(n))"></span>
+                        </span>
+                        <span class="mono">{{ textoUso(usoMemoria(n)) }}</span>
+                      </span>
+                    </td>
+                    <td>
+                      @if (n.alarmeMemoria) {
+                        <span class="badge badge--perigo">memória</span>
+                      }
+                      @if (n.alarmeDisco) {
+                        <span class="badge badge--perigo">disco</span>
+                      }
+                      @if (!n.alarmeMemoria && !n.alarmeDisco) {
+                        <span class="badge badge--ok">nenhum</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else if (!erroAlarmes()) {
+          <p class="vazio">Lendo os alarmes…</p>
+        }
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (erroAlarmes(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <h3 class="subtitulo">1. Ligue o alarme (no seu terminal)</h3>
+      <div class="comando">
+        <code>{{ comandoLigar }}</code>
+        <app-botao-copiar [texto]="comandoLigar" rotulo="Copiar comando que liga o alarme" />
+      </div>
+      <p class="fraco">
+        Limite de 0,01% da RAM: todos os nós passam do limite na hora e o alarme vale para o cluster
+        inteiro (todas as telas e alunos param de publicar).
+      </p>
+
+      <h3 class="subtitulo">2. Tente publicar</h3>
+      <div class="acoes">
+        <button
+          type="button"
+          class="botao botao--tipo"
+          (click)="publicarTeste()"
+          [disabled]="testando()"
+        >
+          {{ testando() ? 'Publicando (até 3 s)…' : 'Tentar publicar' }}
+        </button>
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (resultadoTeste(); as r) {
+          <p class="ok-msg">
+            Publicada e confirmada em <code>{{ r.destino }}</code> ({{ r.confirmadas }} de
+            {{ r.publicadas }}): sem alarme, o broker aceita normalmente.
+          </p>
+        }
+        @if (erroTeste(); as e) {
+          <div class="erro-msg" role="alert">
+            <span class="status-http" data-faixa="erro">{{ e.status || '—' }}</span>
+            <span>{{ e.mensagem }}</span>
+          </div>
+        }
+      </div>
+
+      <h3 class="subtitulo">3. Restaure o limite</h3>
+      <div class="comando">
+        <code>{{ comandoRestaurar }}</code>
+        <app-botao-copiar
+          [texto]="comandoRestaurar"
+          rotulo="Copiar comando que restaura o limite"
+        />
+      </div>
+
+      <h3 class="subtitulo">Eventos do broker (SSE)</h3>
+      <p class="fraco">
+        SSE: {{ sessao.estado() }}.
+        @if (sessao.bloqueado(); as motivo) {
+          <span class="badge badge--perigo">connection.blocked</span> {{ motivo }}
+        } @else {
+          Nenhum bloqueio ativo.
+        }
+      </p>
+      <div aria-live="polite">
+        @if (bloqueios().length) {
+          <ol class="linha-tempo">
+            @for (b of bloqueios(); track $index) {
+              <li>
+                <span class="linha-tempo__topo">
+                  @if (b.tipo === 'BLOQUEADO') {
+                    <span class="badge badge--perigo">BLOQUEADO</span>
+                  } @else {
+                    <span class="badge badge--ok">DESBLOQUEADO</span>
+                  }
+                  <span class="mono fraco">{{ formatarData(b.hora) }}</span>
+                </span>
+                <span>{{
+                  b.detalhe ??
+                    (b.tipo === 'BLOQUEADO' ? 'connection.blocked' : 'connection.unblocked')
+                }}</span>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="vazio">Nenhum connection.blocked / unblocked recebido nesta tela.</p>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-fluxo">
+    <h2 id="conceito-fluxo">Conceito</h2>
+
+    <h3>Prioridade de mensagem</h3>
+    <p>
+      Na fila clássica, <code>x-max-priority</code> (aqui 10) cria uma subfila por nível; mensagens
+      com <code>priority</code> maior saem antes. Na quorum queue (4.x) não há argumento: existem
+      dois níveis, <em>alta</em> (priority &gt; 4) e <em>normal</em>, entregues numa proporção de
+      2:1 quando ambos têm mensagens (verifique na sua versão). Prioridade só aparece quando há fila
+      acumulada: com consumidor rápido, cada mensagem sai assim que chega.
+    </p>
+
+    <h3>Consumer priority e single active consumer</h3>
+    <p>
+      <code>x-priority</code> no <code>basic.consume</code> faz o broker preferir os consumidores de
+      maior prioridade enquanto eles tiverem prefetch livre. Com
+      <code>x-single-active-consumer</code>, só um consumidor recebe (garante ordem); se ele cair, o
+      próximo assume e as mensagens sem ack voltam com <code>redelivered=true</code>.
+    </p>
+
+    <h3>Controle de fluxo</h3>
+    <p>
+      Acima do <em>high watermark</em> de memória (padrão 0,6 da RAM) ou abaixo do limite de disco,
+      o broker para de ler das conexões que publicam e manda <code>connection.blocked</code>.
+      Consumir continua liberado, para a fila poder esvaziar. O cliente percebe pelo
+      <code>BlockedListener</code>; sem ele, a publicação simplesmente trava.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      O alarme é do cluster: enquanto ele estiver ligado, nenhuma tela do lab consegue publicar.
+      Sempre restaure com <code>set_vm_memory_high_watermark 0.6</code>.
+    </div>
+  </aside>
+</div>

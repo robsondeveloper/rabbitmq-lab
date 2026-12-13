@@ -1,0 +1,143 @@
+.observe {
+  margin-top: 8px;
+}
+
+.acoes--rodape {
+  margin-top: 16px;
+}
+
+.pequeno {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--tinta-3);
+}
+
+.subtitulo {
+  margin-top: 14px;
+}
+
+.dependencias,
+.enderecos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.88rem;
+  }
+
+  a {
+    word-break: break-all;
+  }
+}
+
+.enderecos span {
+  min-width: 14ch;
+  color: var(--tinta-2);
+}
+
+.mensagens {
+  margin-top: 10px;
+}
+
+.aviso-msg {
+  margin-top: 12px;
+}
+
+.passos-preparacao {
+  margin-top: 12px;
+
+  ul {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+    max-height: 300px;
+    overflow-y: auto;
+    color: var(--tinta);
+  }
+}
+
+.tabela--compacta {
+  font-size: 0.82rem;
+}
+
+.comandos {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+
+  pre {
+    width: 100%;
+  }
+}
+
+.roteiro {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  counter-reset: roteiro;
+
+  li {
+    counter-increment: roteiro;
+  }
+
+  a {
+    display: grid;
+    gap: 4px;
+    height: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--linha);
+    border-left: 3px solid var(--cor-tipo);
+    border-radius: var(--raio);
+    text-decoration: none;
+    transition: background 0.12s ease;
+
+    &:hover {
+      background: color-mix(in srgb, var(--cor-tipo) 6%, white);
+    }
+  }
+
+  strong::before {
+    content: counter(roteiro) '. ';
+    color: var(--cor-tipo);
+  }
+}
+
+.roteiro__topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+
+  code {
+    font-size: 0.74rem;
+    color: var(--tinta-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.roteiro__texto {
+  font-size: 0.85rem;
+  color: var(--tinta-2);
+}
+
+.lista-alarmes {
+  list-style: none;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 4px;
+}

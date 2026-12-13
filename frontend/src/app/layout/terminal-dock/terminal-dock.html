@@ -1,0 +1,134 @@
+<div class="barra">
+  <button
+    type="button"
+    class="alternar"
+    (click)="terminal.alternar()"
+    [attr.aria-expanded]="terminal.aberto()"
+    aria-controls="terminal-log"
+  >
+    <span class="seta" [class.seta--fechada]="!terminal.aberto()" aria-hidden="true">▾</span>
+    Terminal
+  </button>
+  <span class="resumo">
+    {{ terminal.entradas().length }}
+    {{ terminal.entradas().length === 1 ? 'chamada' : 'chamadas' }} à API
+    @for (t of terminal.totaisPorAlvo(); track t.alvo) {
+      · <span class="total" [attr.data-alvo]="t.alvo">{{ t.alvo }} {{ t.total }}</span>
+    }
+  </span>
+  <span class="legenda" aria-hidden="true">barra = latência total da chamada (escala log)</span>
+  <button
+    type="button"
+    class="limpar"
+    (click)="terminal.limpar()"
+    [disabled]="!terminal.entradas().length"
+  >
+    Limpar
+  </button>
+</div>
+
+@if (terminal.aberto()) {
+  <div id="terminal-log" class="log" role="log" aria-label="Chamadas feitas pelo backend" #log>
+    @for (e of terminal.entradas(); track e.id) {
+      <div class="entrada">
+        <div class="req">
+          <button
+            type="button"
+            class="expandir"
+            (click)="alternarEntrada(e.id)"
+            [attr.aria-expanded]="!recolhidas().has(e.id)"
+            [attr.aria-label]="
+              (recolhidas().has(e.id) ? 'Mostrar' : 'Esconder') +
+              ' as chamadas de ' +
+              e.metodo +
+              ' ' +
+              e.url
+            "
+            [disabled]="!e.chamadas.length"
+          >
+            <span class="seta" [class.seta--fechada]="recolhidas().has(e.id)" aria-hidden="true"
+              >▾</span
+            >
+          </button>
+          <time class="hora" [attr.datetime]="e.hora.toISOString()">{{
+            e.hora | date: 'HH:mm:ss'
+          }}</time>
+          <span class="metodo">{{ e.metodo }}</span>
+          <span class="url">{{ e.url }}</span>
+          <span [class]="classeStatus(e.status, e.erro)">{{ rotuloStatus(e.status, e.erro) }}</span>
+          <span class="lat" aria-hidden="true">
+            <span
+              class="lat__barra"
+              [attr.data-faixa]="faixaLatencia(e.duracaoMs)"
+              [style.width.%]="larguraLatencia(e.duracaoMs)"
+            ></span>
+          </span>
+          <span class="dur" [attr.data-faixa]="faixaLatencia(e.duracaoMs)">{{
+            formatarDuracao(e.duracaoMs)
+          }}</span>
+        </div>
+
+        @if (!recolhidas().has(e.id)) {
+          @for (c of e.chamadas; track $index) {
+            <div class="chamada" [attr.data-alvo]="c.alvo">
+              @if (c.cli) {
+                <div class="cmd cmd--copiavel">
+                  <span class="cmd__texto"
+                    ><span class="prompt" aria-hidden="true">{{ prompt(c) }}</span
+                    >{{ c.cli }}</span
+                  >
+                  <button
+                    type="button"
+                    class="copiar"
+                    (click)="copiarCli(c, e.id + '-' + $index)"
+                    [attr.aria-label]="'Copiar a CLI: ' + c.cli"
+                  >
+                    {{ copiada() === e.id + '-' + $index ? 'copiado' : 'copiar' }}
+                  </button>
+                </div>
+              }
+              <div class="http">
+                {{ detalhe(c) }}
+                @for (cab of c.cabecalhos; track cab) {
+                  <span class="cab">{{ cab }}</span>
+                }
+              </div>
+              @if (c.erro) {
+                <div class="cmd cmd--erro">(erro) {{ c.erro }}</div>
+              }
+              @if (c.corpo || c.resposta) {
+                <details class="corpo">
+                  <summary>corpo / resposta</summary>
+                  @if (c.corpo) {
+                    <p class="corpo__rotulo">enviado</p>
+                    <pre tabindex="0">{{ formatarJson(c.corpo) }}</pre>
+                  }
+                  @if (c.resposta) {
+                    <p class="corpo__rotulo">recebido</p>
+                    <pre tabindex="0">{{ formatarJson(c.resposta) }}</pre>
+                  }
+                </details>
+              }
+            </div>
+          }
+        }
+
+        @if (e.erro && !e.chamadas.length) {
+          <div class="cmd cmd--erro">(erro) {{ e.erro }}</div>
+        } @else if (!e.chamadas.length) {
+          <div class="cmd cmd--nada">(nenhuma chamada a outro serviço)</div>
+        }
+      </div>
+    } @empty {
+      <p class="vazio">
+        Faça qualquer ação numa página: cada chamada à API do lab aparece aqui com o que o backend
+        fez no RabbitMQ: métodos AMQP (<code>basic.publish</code>, o <code>basic.ack</code> do
+        publisher confirm, <code>basic.return</code>…), comandos do protocolo stream e chamadas à
+        API de gerenciamento, cada um com a CLI equivalente (<code>rabbitmqadmin</code> v2,
+        <code>rabbitmqctl</code>, <code>curl</code>), o usuário usado, o status e quanto tempo
+        levou. Os eventos dos consumidores simulados (entregas, acks,
+        <code>connection.blocked</code>) chegam pelo SSE e aparecem como <code>SSE</code>.
+      </p>
+    }
+  </div>
+}

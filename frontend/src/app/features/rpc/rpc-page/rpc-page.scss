@@ -1,0 +1,84 @@
+.pequeno {
+  font-size: 0.82rem;
+  color: var(--tinta-3);
+  margin-top: 8px;
+}
+
+.tabela--compacta {
+  font-size: 0.82rem;
+}
+
+.eventos-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.eventos-rolagem {
+  margin-top: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+
+  &:focus-visible {
+    outline: 2px solid var(--cor-tipo);
+    outline-offset: 2px;
+  }
+}
+
+.eventos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.evento {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--linha-forte);
+  background: var(--superficie-2);
+  border-radius: 0 var(--raio) var(--raio) 0;
+  font-size: 0.82rem;
+
+  &[data-tipo-evento='RESPOSTA'] {
+    border-left-color: var(--ok);
+  }
+
+  &[data-tipo-evento='ERRO'],
+  &[data-tipo-evento='CANCELADO_PELO_BROKER'] {
+    border-left-color: var(--perigo);
+  }
+}
+
+.evento__detalhe {
+  flex-basis: 100%;
+  color: var(--tinta-2);
+}
+
+.modo {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+}
+
+.metodos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}

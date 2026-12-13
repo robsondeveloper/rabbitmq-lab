@@ -1,0 +1,494 @@
+<app-pagina-cabecalho
+  tipo="dlx"
+  caminho="lab.pagamentos · lab.dlx"
+  titulo="TTL, DLX e retentativas"
+>
+  <p>
+    Uma mensagem vira <strong>dead letter</strong> quando expira (<strong>TTL</strong>), é rejeitada
+    sem requeue, é descartada por <strong>fila cheia</strong> ou passa do
+    <strong>delivery-limit</strong> de uma quorum queue. Se a fila tem uma
+    <strong>dead letter exchange</strong> (por argumento <code>x-dead-letter-exchange</code> ou pela
+    policy <code>lab-dlx</code>), a mensagem é republicada nela com o cabeçalho
+    <code>x-death</code>, que conta por que e quantas vezes ela morreu. O cenário: pagamentos com
+    falhas temporárias e uma mensagem "venenosa".
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>
+          Publique com TTL de 5 s em <code>lab.pagamentos</code> (sem consumidor) e veja a mensagem
+          chegar em <code>lab.dlq.pagamentos</code> com motivo <code>expired</code>.
+        </li>
+        <li>
+          Inicie o consumidor no modo <strong>Falhar sempre (RETENTAR)</strong>, publique a mensagem
+          venenosa e acompanhe as voltas pela fila de espera até a DLQ.
+        </li>
+        <li>
+          Troque para <strong>REJECT_REQUEUE</strong>: na quorum queue, a mensagem venenosa vai para
+          a DLQ ao passar do <code>delivery-limit</code>.
+        </li>
+        <li>
+          Publique 5 em <code>lab.tarefas.relatorios</code> (drop-head) e em
+          <code>lab.tarefas.notas</code> (reject-publish) e compare.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> o <code>x-death</code> conta quantas vezes e por qual motivo
+        (<code>expired</code>, <code>rejected</code>, <code>maxlen</code>,
+        <code>delivery_limit</code>) a mensagem morreu. No 4.x, quorum queues têm
+        <code>delivery-limit</code> padrão de 20; aqui <code>lab.pagamentos</code> declara 5.
+      </p>
+    </div>
+
+    <div class="mensagens" aria-live="polite">
+      @if (erro(); as mensagem) {
+        <p class="erro-msg" role="alert">{{ mensagem }}</p>
+      }
+      @if (aviso(); as texto) {
+        <p class="ok-msg">{{ texto }}</p>
+      }
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-estado">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-estado">1. Filas do cenário</h2>
+        <button
+          type="button"
+          class="botao botao--mini"
+          (click)="atualizar()"
+          [disabled]="ocupado()"
+        >
+          Atualizar estado
+        </button>
+      </div>
+      <div
+        class="rolagem-x"
+        tabindex="0"
+        role="region"
+        aria-label="Tabela: filas do cenário de DLX"
+      >
+        <table class="tabela tabela--compacta">
+          <thead>
+            <tr>
+              <th scope="col">Fila e papel</th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Argumentos</th>
+              <th scope="col">Policy</th>
+              <th scope="col" class="num">Prontas</th>
+              <th scope="col" class="num">Sem ack</th>
+              <th scope="col" class="num">delivery-limit</th>
+            </tr>
+          </thead>
+          <tbody aria-live="polite">
+            @for (f of estado()?.filas ?? []; track f.nome) {
+              <tr>
+                <td>
+                  <code>{{ f.nome }}</code>
+                  <div class="papel">{{ f.papel }}</div>
+                </td>
+                <td>
+                  <span class="badge">{{ f.tipo }}</span>
+                </td>
+                <td>
+                  <ul class="chips">
+                    @for (a of formatarArgumentos(f.argumentos); track a) {
+                      <li class="chip">{{ a }}</li>
+                    } @empty {
+                      <li class="fraco">—</li>
+                    }
+                  </ul>
+                </td>
+                <td>
+                  @if (f.politica) {
+                    <span class="badge badge--tipo">{{ f.politica }}</span>
+                  } @else {
+                    <span class="fraco">—</span>
+                  }
+                </td>
+                <td class="num">{{ f.prontas }}</td>
+                <td class="num">{{ f.naoConfirmadas }}</td>
+                <td class="num">{{ f.deliveryLimit ?? '—' }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="7" class="vazio">Lendo o estado das filas…</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="pequeno">
+        As filas <code>lab.tarefas.*</code> não declaram <code>x-dead-letter-exchange</code>: a
+        policy <code>lab-dlx</code> aplica a DLX sem redeclarar a fila.
+      </p>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-ttl">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-ttl">2. Mensagem com TTL</h2>
+        <span class="painel__nota">lab.pagamentos → lab.dlx → lab.dlq.pagamentos</span>
+      </div>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Expiração (ms)</span>
+          <input
+            type="number"
+            min="0"
+            max="600000"
+            step="1000"
+            [value]="expiracaoMs()"
+            (input)="expiracaoMs.set(numeroDe($event, 5000))"
+          />
+        </label>
+        <label class="campo campo--largo">
+          <span>Corpo</span>
+          <input type="text" [value]="corpoTtl()" (input)="corpoTtl.set(valorDe($event))" />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="publicarTtl()"
+          [disabled]="ocupado()"
+        >
+          Publicar com TTL
+        </button>
+      </div>
+      <p class="pequeno">
+        Sem consumidor na fila, a mensagem fica parada até expirar. Se o consumidor do painel 4
+        estiver ligado, ele a recebe antes: pare-o para ver o TTL agir.
+      </p>
+      <div aria-live="polite">
+        @if (publicacaoTtl(); as p) {
+          <p class="resultado">
+            {{ p.publicadas }} publicada, {{ p.confirmadas }} confirmada, {{ p.nacks }} nack(s).
+          </p>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-limite">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-limite">3. Fila cheia: drop-head × reject-publish</h2>
+        <span class="painel__nota">x-max-length = 3</span>
+      </div>
+      <div class="grade-2">
+        @for (item of filasLimite; track item.fila) {
+          <div class="limite">
+            <h3 class="subtitulo">
+              <code>{{ item.fila }}</code> · {{ item.overflow }}
+            </h3>
+            <div class="acoes">
+              <button
+                type="button"
+                class="botao"
+                (click)="publicarLimite(item.fila)"
+                [disabled]="ocupado()"
+              >
+                Publicar 5 em {{ item.fila }}
+              </button>
+              <button
+                type="button"
+                class="botao botao--mini botao--fantasma"
+                (click)="purgar(item.fila)"
+                [disabled]="ocupado()"
+              >
+                Esvaziar {{ item.fila }}
+              </button>
+            </div>
+            <div aria-live="polite">
+              @if (publicacoesLimite()[item.fila]; as p) {
+                <dl class="pares resultado">
+                  <dt>Publicadas</dt>
+                  <dd>{{ p.publicadas }}</dd>
+                  <dt>Confirmadas</dt>
+                  <dd>{{ p.confirmadas }}</dd>
+                  <dt>Nacks</dt>
+                  <dd>
+                    @if (p.nacks > 0) {
+                      <span class="badge badge--perigo">{{ p.nacks }} basic.nack</span>
+                    } @else {
+                      0
+                    }
+                  </dd>
+                </dl>
+                <p class="pequeno">{{ explicarPublicacaoLimite(p) }}</p>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-consumidor">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-consumidor">4. Consumidor que falha</h2>
+        <span class="painel__nota" aria-live="polite">
+          SSE: {{ sessao.estado() }}
+          @if (consumidorAtivo(); as c) {
+            · <span class="badge badge--ok">{{ c.nome }} ({{ c.modo }}) ligado</span>
+          } @else {
+            · <span class="badge">nenhum consumidor</span>
+          }
+        </span>
+      </div>
+      <div class="formulario">
+        <label class="campo">
+          <span>Modo</span>
+          <select [value]="modo()" (change)="escolherModo($event)">
+            <option value="RETENTAR">Falhar sempre (RETENTAR via fila de espera)</option>
+            <option value="REJECT_REQUEUE">REJECT_REQUEUE (conta o delivery-limit)</option>
+          </select>
+        </label>
+        @if (modo() === 'RETENTAR') {
+          <label class="campo campo--curto">
+            <span>Máx. tentativas</span>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              [value]="maxTentativas()"
+              (input)="maxTentativas.set(numeroDe($event, 3))"
+            />
+          </label>
+        }
+        <label class="campo campo--curto">
+          <span>Atraso (ms)</span>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="100"
+            [value]="atrasoMs()"
+            (input)="atrasoMs.set(numeroDe($event, 300))"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="iniciarConsumidor()"
+          [disabled]="ocupado()"
+        >
+          Iniciar consumidor
+        </button>
+        <button
+          type="button"
+          class="botao"
+          (click)="pararConsumidor()"
+          [disabled]="ocupado() || !consumidorAtivo()"
+        >
+          Parar consumidor
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="publicarVenenosa()"
+          [disabled]="ocupado()"
+        >
+          Publicar mensagem venenosa
+        </button>
+      </div>
+      <p class="pequeno">
+        RETENTAR: a cada falha o consumidor republica em <code>lab.pagamentos.espera</code> (TTL 5
+        s, DLX de volta para <code>lab.pagamentos</code>); depois de {{ maxTentativas() }} voltas,
+        rejeita para a DLQ. REJECT_REQUEUE: devolve à quorum queue, que conta as entregas e manda
+        para a DLQ ao passar do delivery-limit.
+      </p>
+
+      <div class="eventos-topo">
+        <h3 class="subtitulo">Eventos recentes</h3>
+        <button
+          type="button"
+          class="botao botao--mini botao--fantasma"
+          (click)="sessao.limparEventos()"
+        >
+          Limpar eventos
+        </button>
+      </div>
+      <div
+        class="eventos-rolagem"
+        tabindex="0"
+        role="region"
+        aria-label="Lista: eventos do consumidor"
+      >
+        <ol class="eventos" aria-live="polite">
+          @for (e of eventosRecentes(); track $index) {
+            <li class="evento" [attr.data-tipo-evento]="e.tipo">
+              <span class="badge">{{ rotuloEvento(e.tipo) }}</span>
+              <span class="mono">{{ e.consumidor ?? '—' }}</span>
+              @if (e.mensagem; as m) {
+                <code>{{ m.corpo }}</code>
+              }
+              <span class="fraco mono">{{ formatarData(e.hora) }}</span>
+              @if (e.detalhe) {
+                <span class="evento__detalhe">{{ e.detalhe }}</span>
+              }
+            </li>
+          } @empty {
+            <li class="vazio">Nenhum evento ainda: inicie o consumidor e publique.</li>
+          }
+        </ol>
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-dlq">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-dlq">5. Mensagens na DLQ e o x-death</h2>
+        @if (filaListada(); as f) {
+          <span class="painel__nota">{{ f }}</span>
+        }
+      </div>
+      <div class="formulario">
+        <label class="campo">
+          <span>Fila</span>
+          <select [value]="filaDlq()" (change)="escolherDlq($event)">
+            @for (f of filasDlq; track f) {
+              <option [value]="f">{{ f }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--curto">
+          <span>Quantidade</span>
+          <input
+            type="number"
+            min="1"
+            max="50"
+            [value]="quantidadeDlq()"
+            (input)="quantidadeDlq.set(numeroDe($event, 10))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="listarDlq()"
+          [disabled]="ocupado()"
+        >
+          Listar mensagens da DLQ
+        </button>
+        <button
+          type="button"
+          class="botao botao--fantasma"
+          (click)="purgar(filaDlq())"
+          [disabled]="ocupado()"
+        >
+          Esvaziar {{ filaDlq() }}
+        </button>
+      </div>
+      <p class="pequeno">
+        Espia sem consumir (<code>ack_requeue_true</code>): as mensagens continuam na DLQ.
+      </p>
+
+      <div aria-live="polite">
+        @if (mensagensDlq(); as lista) {
+          <ol class="dlq">
+            @for (m of lista; track $index) {
+              <li class="dlq__item">
+                <div class="dlq__topo">
+                  <code class="dlq__corpo">{{ m.corpo }}</code>
+                  <span class="badge badge--perigo">morreu {{ totalMortes(m.mortes) }}×</span>
+                </div>
+                <p class="dlq__resumo"><strong>x-death:</strong> {{ resumoDaMensagem(m) }}</p>
+                @if (m.mortes.length) {
+                  <div
+                    class="rolagem-x"
+                    tabindex="0"
+                    role="region"
+                    [attr.aria-label]="'Tabela: x-death da mensagem ' + ($index + 1)"
+                  >
+                    <table class="tabela tabela--compacta">
+                      <thead>
+                        <tr>
+                          <th scope="col">Motivo</th>
+                          <th scope="col" class="num">Contagem</th>
+                          <th scope="col">Fila</th>
+                          <th scope="col">Exchange · routing keys</th>
+                          <th scope="col">Hora</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (morte of m.mortes; track $index) {
+                          <tr>
+                            <td>
+                              <code>{{ morte.motivo }}</code>
+                              <div class="papel">{{ rotuloMotivo(morte.motivo) }}</div>
+                            </td>
+                            <td class="num">{{ morte.contagem }}</td>
+                            <td class="mono">{{ morte.fila }}</td>
+                            <td class="mono">
+                              {{ morte.exchange || '(default)' }} ·
+                              {{ morte.routingKeys.join(', ') || '—' }}
+                            </td>
+                            <td class="mono">{{ formatarData(morte.hora) }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              </li>
+            } @empty {
+              <li class="vazio">{{ filaListada() }} está vazia.</li>
+            }
+          </ol>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-dlx">
+    <h2 id="conceito-dlx">Conceito</h2>
+
+    <h3>Quando uma mensagem morre</h3>
+    <ul>
+      <li>
+        <code>expired</code>: passou do TTL (<code>x-message-ttl</code> da fila ou
+        <code>expiration</code> da mensagem).
+      </li>
+      <li>
+        <code>rejected</code>: <code>basic.reject</code>/<code>basic.nack</code> com
+        <code>requeue=false</code>.
+      </li>
+      <li>
+        <code>maxlen</code>: a fila chegou no <code>x-max-length</code> com
+        <code>x-overflow=drop-head</code> (descarta a mais antiga).
+      </li>
+      <li>
+        <code>delivery_limit</code>: foi devolvida à quorum queue mais vezes que o
+        <code>x-delivery-limit</code>.
+      </li>
+    </ul>
+    <p>
+      Com <code>x-overflow=reject-publish</code> nada morre: o broker recusa a mensagem nova com
+      <code>basic.nack</code> e quem precisa reagir é o publicador (por isso confirms importam).
+    </p>
+
+    <h3>Retentativa com fila de espera</h3>
+    <p>
+      O RabbitMQ não tem "reentregar daqui a 5 s". O padrão é uma fila de espera sem consumidor, com
+      <code>x-message-ttl</code> e DLX apontando de volta para a fila principal: a mensagem "dorme"
+      ali e volta sozinha. O <code>x-death</code> acumula uma entrada por fila e motivo, e o
+      consumidor usa a contagem para desistir e mandar para a DLQ.
+    </p>
+
+    <h3>Argumento × policy</h3>
+    <p>
+      Argumentos (<code>x-*</code>) ficam gravados na fila e só mudam recriando-a. Policies (como
+      <code>lab-dlx</code>) aplicam a mesma configuração por padrão de nome e podem ser trocadas a
+      quente; se os dois existirem, o argumento vence.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Uma DLQ sem consumidor e sem limite cresce para sempre. Monitore-a, defina um destino para as
+      mensagens (reprocessar, descartar, alertar) e não deixe a DLX de uma fila apontar para ela
+      mesma.
+    </div>
+  </aside>
+</div>

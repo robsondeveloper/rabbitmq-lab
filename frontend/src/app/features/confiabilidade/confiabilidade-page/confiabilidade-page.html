@@ -1,0 +1,355 @@
+<app-pagina-cabecalho
+  tipo="confiabilidade"
+  caminho="lab.demo.* · confirm.select"
+  titulo="Confirmações e durabilidade"
+>
+  <p>
+    Uma mensagem só sobrevive a um reinício do broker se a <strong>fila for durável</strong>
+    <em>e</em> a <strong>mensagem for persistente</strong> (<code>delivery_mode 2</code>). Os
+    <strong>publisher confirms</strong> (<code>confirm.select</code>) dizem ao publicador que o
+    broker aceitou cada mensagem, e o <strong>ack do consumidor</strong> diz ao broker que ela já
+    pode ser apagada. A matriz usa quatro filas clássicas <code>lab.demo.*</code> hospedadas no nó
+    <code>rabbitmq-1</code>.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>Publique 5 mensagens em cada combinação (com confirms ligados).</li>
+        <li>
+          Rode <code>{{ comandoReinicio }}</code> num terminal, na pasta do lab.
+        </li>
+        <li>
+          Clique em <strong>Recarregar matriz</strong> (pode falhar por alguns segundos enquanto o
+          nó volta) e veja o que sobrou: o uptime do nó 1 confirma o reinício.
+        </li>
+        <li>
+          Publique de novo e interrompa o consumidor com auto-ack no meio do processamento; compare
+          com o ack manual.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> só fila durável <strong>e</strong> mensagem persistente sobrevivem
+        ao reinício; com auto-ack, a mensagem entregue e não processada se perde.
+      </p>
+    </div>
+
+    <div class="mensagens" aria-live="polite">
+      @if (erro(); as mensagem) {
+        <p class="erro-msg" role="alert">{{ mensagem }}</p>
+      }
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-matriz">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-matriz">1. Matriz de durabilidade</h2>
+        <span class="painel__nota" aria-live="polite">
+          Uptime do nó 1:
+          <strong class="mono">{{ formatarSegundos(matriz()?.uptimeNo1Segundos) }}</strong>
+          @if (reiniciou()) {
+            <span class="badge badge--alerta">reiniciou</span>
+          }
+        </span>
+      </div>
+
+      <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: matriz de durabilidade">
+        <table class="tabela matriz">
+          <caption class="sr-only">
+            Filas (linhas) por tipo de mensagem (colunas), com a quantidade de mensagens em cada uma
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Fila \ Mensagem</th>
+              @for (persistente of colunas; track persistente) {
+                <th scope="col">
+                  Mensagem
+                  {{
+                    persistente ? 'persistente (delivery_mode 2)' : 'transiente (delivery_mode 1)'
+                  }}
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody aria-live="polite">
+            @for (duravel of linhas; track duravel) {
+              <tr>
+                <th scope="row">Fila {{ duravel ? 'durável' : 'transiente' }}</th>
+                @for (persistente of colunas; track persistente) {
+                  <td>
+                    @if (celula(duravel, persistente); as c) {
+                      <div class="celula" [attr.data-existe]="c.existe">
+                        <code class="celula__fila">{{ c.fila }}</code>
+                        <p class="celula__numero">
+                          @if (c.existe) {
+                            <strong>{{ c.mensagens }}</strong> mensagem(ns)
+                          } @else {
+                            <span class="badge badge--perigo">fila não existe</span>
+                          }
+                        </p>
+                        @if (c.existe) {
+                          <span class="badge badge--ok">existe</span>
+                        }
+                        @if (c.no) {
+                          <span class="fraco mono">{{ c.no }}</span>
+                        }
+                        @if (reiniciou() && celulaAnterior(c.fila); as antes) {
+                          <p class="celula__antes">
+                            Antes do reinício:
+                            {{ antes.existe ? antes.mensagens + ' mensagem(ns)' : 'não existia' }}
+                          </p>
+                        }
+                        @switch (conferir(c)) {
+                          @case (true) {
+                            <span class="badge badge--ok">como esperado</span>
+                          }
+                          @case (false) {
+                            <span class="badge badge--alerta">diferente do esperado</span>
+                          }
+                        }
+                        <p class="celula__esperado">{{ esperadoAposReinicio(c) }}</p>
+                      </div>
+                    } @else {
+                      <span class="fraco">lendo…</span>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="formulario acoes--rodape">
+        <label class="campo campo--curto">
+          <span>Mensagens por combinação</span>
+          <input
+            type="number"
+            min="1"
+            max="100"
+            [value]="quantidade()"
+            (input)="quantidade.set(numeroDe($event, 5))"
+          />
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="confirmacoes()"
+            (change)="confirmacoes.set(marcadoDe($event))"
+          />
+          Com publisher confirms (confirm.select)
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="publicar()"
+          [disabled]="ocupado()"
+        >
+          Publicar em cada combinação
+        </button>
+      </div>
+
+      <div aria-live="polite">
+        @if (publicacao(); as p) {
+          <div class="resultado">
+            <span class="resultado__rotulo">
+              Publicação {{ confirmacoes() ? 'com' : 'sem' }} confirms
+            </span>
+            @if (p.recriadas.length) {
+              <p class="aviso-msg">
+                Recriadas antes de publicar (tinham sumido): {{ p.recriadas.join(', ') }}
+              </p>
+            }
+            <div
+              class="rolagem-x"
+              tabindex="0"
+              role="region"
+              aria-label="Tabela: publicações por fila"
+            >
+              <table class="tabela tabela--compacta">
+                <thead>
+                  <tr>
+                    <th scope="col">Fila</th>
+                    <th scope="col" class="num">Publicadas</th>
+                    <th scope="col" class="num">Confirmadas (basic.ack)</th>
+                    <th scope="col" class="num">Nacks (basic.nack)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of p.publicacoes; track item.destino) {
+                    <tr>
+                      <td class="mono">{{ nomeDaFila(item.destino) }}</td>
+                      <td class="num">{{ item.publicadas }}</td>
+                      <td class="num">{{ item.confirmadas }}</td>
+                      <td class="num">{{ item.nacks }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="pequeno">
+              Total: {{ totais().publicadas }} publicadas, {{ totais().confirmadas }} confirmadas,
+              {{ totais().nacks }} nacks.
+              @if (!confirmacoes()) {
+                Sem <code>confirm.select</code> o publicador não recebe confirmação nenhuma: ele não
+                sabe se o broker aceitou.
+              }
+            </p>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-reinicio">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-reinicio">2. Reiniciar o nó 1</h2>
+      </div>
+      <p>No terminal do seu computador, na pasta do <code>rabbitmq-lab</code>:</p>
+      <div class="comando">
+        <code class="valor-secreto">{{ comandoReinicio }}</code>
+        <app-botao-copiar [texto]="comandoReinicio" rotulo="Copiar comando de reinício" />
+      </div>
+      <p class="pequeno">
+        O nó leva alguns segundos para voltar. Enquanto isso a matriz pode responder com erro 503;
+        depois, recarregue: o uptime volta a poucos segundos e cada célula é comparada com a leitura
+        de antes.
+      </p>
+      <div class="acoes acoes--rodape">
+        <button type="button" class="botao" (click)="recarregar()" [disabled]="ocupado()">
+          Recarregar matriz
+        </button>
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-interromper">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-interromper">3. Consumidor que cai no meio</h2>
+        <span class="painel__nota">lab.demo.duravel-persistente · prefetch 10</span>
+      </div>
+      <p>
+        O consumidor recebe até 10 mensagens, processa algumas e o canal cai de repente. Com
+        <strong>auto-ack</strong> o broker já apagou tudo o que entregou; com
+        <strong>ack manual</strong> o que não foi confirmado volta para a fila.
+      </p>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Processar antes de cair</span>
+          <input
+            type="number"
+            min="0"
+            max="10"
+            [value]="processar()"
+            (input)="processar.set(numeroDe($event, 2))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="interromper('AUTO_ACK')"
+          [disabled]="ocupado()"
+        >
+          Interromper com auto-ack
+        </button>
+        <button
+          type="button"
+          class="botao"
+          (click)="interromper('ACK_MANUAL')"
+          [disabled]="ocupado()"
+        >
+          Interromper com ack manual
+        </button>
+      </div>
+
+      <div aria-live="polite">
+        @if (listaInterrupcoes().length) {
+          <div class="resultado">
+            <span class="resultado__rotulo">Comparação</span>
+            <div
+              class="rolagem-x"
+              tabindex="0"
+              role="region"
+              aria-label="Tabela: interrupções do consumidor"
+            >
+              <table class="tabela tabela--compacta">
+                <thead>
+                  <tr>
+                    <th scope="col">Modo</th>
+                    <th scope="col" class="num">Antes</th>
+                    <th scope="col" class="num">Entregues</th>
+                    <th scope="col" class="num">Processadas</th>
+                    <th scope="col" class="num">Perdidas</th>
+                    <th scope="col" class="num">Devolvidas</th>
+                    <th scope="col" class="num">Depois</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (i of listaInterrupcoes(); track i.modo) {
+                    <tr>
+                      <th scope="row">{{ i.modo === 'AUTO_ACK' ? 'auto-ack' : 'ack manual' }}</th>
+                      <td class="num">{{ i.antes }}</td>
+                      <td class="num">{{ i.entregues }}</td>
+                      <td class="num">{{ i.processadas }}</td>
+                      <td class="num">
+                        @if (i.perdidas > 0) {
+                          <span class="badge badge--perigo">{{ i.perdidas }} perdidas</span>
+                        } @else {
+                          0
+                        }
+                      </td>
+                      <td class="num">{{ i.devolvidas }}</td>
+                      <td class="num">{{ i.depois }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (ultimaInterrupcao(); as u) {
+              <p>{{ explicarInterrupcao(u) }}</p>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-confiabilidade">
+    <h2 id="conceito-confiabilidade">Conceito</h2>
+
+    <h3>Durável × persistente</h3>
+    <p>
+      <strong>Durável</strong> é propriedade da <em>fila</em> (<code>durable: true</code> no
+      <code>queue.declare</code>): a definição dela sobrevive ao reinício.
+      <strong>Persistente</strong> é propriedade da <em>mensagem</em> (<code>delivery_mode 2</code
+      >): ela é gravada em disco. Uma não serve sem a outra: mensagem persistente em fila transiente
+      some junto com a fila, e mensagem transiente em fila durável fica só na memória.
+    </p>
+
+    <h3>Publisher confirms</h3>
+    <p>
+      Depois do <code>confirm.select</code>, o broker responde <code>basic.ack</code> quando assumiu
+      a mensagem (gravada em disco, se persistente; replicada, se quorum) ou
+      <code>basic.nack</code> quando não pôde aceitá-la. Sem confirms, o publicador "atira e
+      esquece": não sabe se a mensagem chegou.
+    </p>
+
+    <h3>Ack do consumidor</h3>
+    <p>
+      Com <code>no_ack</code> (auto-ack), o broker considera a mensagem entregue assim que a envia;
+      se o consumidor cair antes de processar, ela se perde. Com ack manual, o broker só apaga
+      depois do <code>basic.ack</code>; se o canal fechar antes, as mensagens não confirmadas voltam
+      para a fila (<code>redelivered = true</code>). Confirms (publicador → broker) e acks
+      (consumidor → broker) juntos dão a garantia de "pelo menos uma vez".
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Filas clássicas não são replicadas no RabbitMQ 4.x (as <em>mirrored queues</em> foram
+      removidas): se o nó cair de vez, as mensagens dele ficam indisponíveis. Para alta
+      disponibilidade, use quorum queues.
+    </div>
+  </aside>
+</div>

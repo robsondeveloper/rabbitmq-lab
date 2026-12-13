@@ -1,0 +1,58 @@
+.subtitulo {
+  margin-top: 14px;
+}
+
+.nota {
+  margin-top: 8px;
+  font-size: 0.84rem;
+}
+
+.estado-carga {
+  margin: 12px 0 10px;
+  font-size: 0.9rem;
+}
+
+.pequeno {
+  font-size: 0.86rem;
+  word-break: break-all;
+}
+
+.filas-topo {
+  margin: 14px 0 6px;
+
+  .subtitulo {
+    margin: 0;
+  }
+}
+
+.escolhida td {
+  background: color-mix(in srgb, var(--cor-tipo) 6%, white);
+}
+
+.tendencia {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--raio);
+  background: var(--superficie-2);
+  font-size: 0.9rem;
+
+  &[data-tendencia='crescendo'] {
+    background: var(--alerta-fundo);
+    color: var(--alerta);
+  }
+
+  &[data-tendencia='caindo'] {
+    background: var(--ok-fundo);
+    color: var(--ok);
+  }
+}
+
+.observacao {
+  margin-top: 10px;
+}
+
+.linhas {
+  max-height: 380px;
+  white-space: pre;
+  word-break: normal;
+}

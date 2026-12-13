@@ -1,0 +1,321 @@
+<app-pagina-cabecalho tipo="rpc" caminho="lab.frete.consultas" titulo="Request/Reply">
+  <p>
+    Mensageria também serve para perguntas com resposta: o cliente publica o pedido de frete em
+    <code>lab.frete.consultas</code> com <code>reply_to</code> (para onde responder) e
+    <code>correlation_id</code> (qual pedido é), e o <strong>servidor de frete</strong> publica a
+    resposta nesse endereço. O cliente espera até um <strong>timeout</strong>. A resposta pode
+    voltar por uma <strong>fila própria</strong> ou pelo <strong>Direct Reply-To</strong>.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>Ligue o servidor de frete e faça 5 consultas com fila de resposta própria.</li>
+        <li>
+          Repita com Direct Reply-To e compare as declarações no terminal (e na tabela "Chamadas
+          AMQP por modo").
+        </li>
+        <li>Desligue o servidor de frete e consulte de novo: veja o timeout.</li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> Direct Reply-To dispensa declarar filas; o
+        <code>correlation_id</code> liga resposta e pedido.
+      </p>
+    </div>
+
+    <div class="mensagens" aria-live="polite">
+      @if (erro(); as mensagem) {
+        <p class="erro-msg" role="alert">{{ mensagem }}</p>
+      }
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-servidor">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-servidor">1. Servidor de frete</h2>
+        <span class="painel__nota" aria-live="polite">
+          @if (servidor(); as s) {
+            <span class="badge badge--ok">ligado</span>
+            {{ s.confirmadas }} resposta(s) enviada(s)
+          } @else {
+            <span class="badge badge--perigo">desligado</span>
+          }
+          · SSE: {{ sessao.estado() }}
+        </span>
+      </div>
+      <p>
+        Um consumidor simulado (modo <code>FRETE</code>) em <code>lab.frete.consultas</code>: para
+        cada pedido calcula valor e prazo e responde em <code>reply_to</code> com o mesmo
+        <code>correlation_id</code>.
+      </p>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Tempo de cálculo (ms)</span>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="100"
+            [value]="atrasoServidor()"
+            (input)="atrasoServidor.set(numeroDe($event, 200))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="ligarServidor()"
+          [disabled]="ocupado() || !!servidor()"
+        >
+          Ligar servidor de frete
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="desligarServidor()"
+          [disabled]="ocupado() || !servidor()"
+        >
+          Desligar servidor de frete
+        </button>
+      </div>
+      <p class="pequeno">
+        Dica: um tempo de cálculo maior que o timeout do cliente também produz timeout, mesmo com o
+        servidor ligado.
+      </p>
+
+      <div class="eventos-topo">
+        <h3 class="subtitulo">Eventos do servidor</h3>
+        <button
+          type="button"
+          class="botao botao--mini botao--fantasma"
+          (click)="sessao.limparEventos()"
+        >
+          Limpar eventos
+        </button>
+      </div>
+      <div
+        class="eventos-rolagem"
+        tabindex="0"
+        role="region"
+        aria-label="Lista: eventos do servidor de frete"
+      >
+        <ol class="eventos" aria-live="polite">
+          @for (e of eventosRecentes(); track $index) {
+            <li class="evento" [attr.data-tipo-evento]="e.tipo">
+              <span class="badge">{{ rotuloEvento(e.tipo) }}</span>
+              <span class="mono">{{ e.consumidor ?? '—' }}</span>
+              @if (e.mensagem; as m) {
+                <code>{{ m.corpo }}</code>
+                @if (m.propriedades?.correlationId; as id) {
+                  <span class="mono fraco">correlation_id {{ id }}</span>
+                }
+              }
+              <span class="fraco mono">{{ formatarData(e.hora) }}</span>
+              @if (e.detalhe) {
+                <span class="evento__detalhe">{{ e.detalhe }}</span>
+              }
+            </li>
+          } @empty {
+            <li class="vazio">Nenhum evento ainda: ligue o servidor e faça uma consulta.</li>
+          }
+        </ol>
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-consulta">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-consulta">2. Consultar frete</h2>
+      </div>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>CEP</span>
+          <input
+            type="text"
+            inputmode="numeric"
+            [value]="cep()"
+            [attr.aria-invalid]="!cepOk()"
+            (input)="cep.set(valorDe($event))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>Peso (kg)</span>
+          <input
+            type="number"
+            min="0.1"
+            max="1000"
+            step="0.5"
+            [value]="pesoKg()"
+            (input)="pesoKg.set(numeroDe($event, 2.5))"
+          />
+        </label>
+        <label class="campo">
+          <span>Resposta por</span>
+          <select [value]="modo()" (change)="escolherModo($event)">
+            @for (m of modos; track m) {
+              <option [value]="m">{{ rotuloModo[m] }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--curto">
+          <span>Consultas</span>
+          <input
+            type="number"
+            min="1"
+            max="20"
+            [value]="quantidade()"
+            (input)="quantidade.set(numeroDe($event, 5))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>Timeout (ms)</span>
+          <input
+            type="number"
+            min="100"
+            max="30000"
+            step="500"
+            [value]="timeoutMs()"
+            (input)="timeoutMs.set(numeroDe($event, 3000))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="consultar()"
+          [disabled]="ocupado()"
+        >
+          Consultar frete
+        </button>
+      </div>
+      @if (!cepOk()) {
+        <p class="erro-campo">CEP no formato 00000-000.</p>
+      }
+      @if (ocupado()) {
+        <p class="pequeno" role="status">Esperando as respostas…</p>
+      }
+
+      <div aria-live="polite">
+        @if (ultimo(); as r) {
+          <div class="resultado">
+            <span class="resultado__rotulo">{{ rotuloModo[r.dados.modo] }}</span>
+            <p>
+              <strong>{{ resumo() }}</strong>
+            </p>
+            <div
+              class="rolagem-x"
+              tabindex="0"
+              role="region"
+              aria-label="Tabela: consultas de frete"
+            >
+              <table class="tabela tabela--compacta">
+                <thead>
+                  <tr>
+                    <th scope="col">correlation_id</th>
+                    <th scope="col">reply_to</th>
+                    <th scope="col">CEP</th>
+                    <th scope="col" class="num">Valor</th>
+                    <th scope="col" class="num">Prazo</th>
+                    <th scope="col" class="num">Duração</th>
+                    <th scope="col">Resultado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of r.dados.consultas; track c.correlationId) {
+                    <tr>
+                      <td class="mono">{{ c.correlationId }}</td>
+                      <td class="mono quebra">{{ c.replyTo }}</td>
+                      <td class="mono">{{ c.cep }}</td>
+                      <td class="num">{{ formatarValor(c.valor) }}</td>
+                      <td class="num">
+                        {{ c.prazoDias === null ? '—' : c.prazoDias + ' dia(s)' }}
+                      </td>
+                      <td class="num">{{ formatarDuracao(c.duracaoMs) }}</td>
+                      <td>
+                        @if (c.timeout) {
+                          <span class="badge badge--perigo">timeout</span>
+                        } @else {
+                          <span class="badge badge--ok">respondida</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-comparar">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-comparar">3. Chamadas AMQP por modo</h2>
+        <span class="painel__nota">a última consulta de cada modo</span>
+      </div>
+      <div class="grade-2" aria-live="polite">
+        @for (item of comparacao(); track item.modo) {
+          <div class="modo">
+            <h3 class="subtitulo">{{ rotuloModo[item.modo] }}</h3>
+            @if (item.resultado; as r) {
+              <ul class="metodos">
+                @for (m of r.metodos; track m.metodo) {
+                  <li>
+                    <code>{{ m.metodo }}</code>
+                    <span class="badge">×{{ m.vezes }}</span>
+                  </li>
+                }
+              </ul>
+              <p class="pequeno">
+                reply_to: <code class="quebra">{{ r.dados.consultas[0]?.replyTo ?? '—' }}</code>
+              </p>
+            } @else {
+              <p class="vazio">Ainda não consultado neste modo.</p>
+            }
+          </div>
+        }
+      </div>
+      <p class="pequeno">
+        Com fila própria aparece um <code>queue.declare</code> (fila <code>amq.gen-…</code>
+        exclusiva); com Direct Reply-To, não: o cliente só consome a pseudo-fila
+        <code>amq.rabbitmq.reply-to</code>.
+      </p>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-rpc">
+    <h2 id="conceito-rpc">Conceito</h2>
+
+    <h3>reply_to e correlation_id</h3>
+    <p>
+      São propriedades AMQP da mensagem, não do broker: o RabbitMQ só as transporta. O servidor lê
+      <code>reply_to</code> para saber onde publicar a resposta (pela default exchange, com routing
+      key = nome da fila) e copia o <code>correlation_id</code>. O cliente, que pode ter vários
+      pedidos em voo, usa o <code>correlation_id</code> para casar cada resposta com o pedido.
+    </p>
+
+    <h3>Fila própria × Direct Reply-To</h3>
+    <p>
+      A fila própria é uma fila exclusiva com nome gerado pelo broker (<code>amq.gen-…</code>):
+      custa um <code>queue.declare</code> e existe enquanto a conexão existir. O
+      <strong>Direct Reply-To</strong> usa a pseudo-fila <code>amq.rabbitmq.reply-to</code>: o
+      cliente consome dela em modo no-ack <em>no mesmo canal</em> em que publica, e a resposta vai
+      direto para esse canal, sem fila nenhuma. Se o cliente sumir, a resposta é descartada.
+    </p>
+
+    <h3>Timeout</h3>
+    <p>
+      Request/reply por mensageria não tem resposta garantida: o servidor pode estar desligado,
+      lento ou com fila acumulada. O cliente precisa de timeout e o pedido deve ter
+      <code>expiration</code> para não ser processado depois que ninguém mais espera a resposta.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      RPC por mensageria acopla o cliente ao tempo de resposta do servidor. Se o cliente não precisa
+      esperar, prefira eventos assíncronos; se precisa, considere se uma chamada HTTP direta não
+      seria mais simples.
+    </div>
+  </aside>
+</div>

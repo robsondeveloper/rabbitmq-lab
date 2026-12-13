@@ -1,0 +1,114 @@
+:host {
+  display: block;
+}
+
+.pular {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 8px 14px;
+  background: var(--tinta);
+  color: #fff;
+  border-radius: var(--raio);
+
+  &:focus {
+    top: 12px;
+  }
+}
+
+.shell {
+  --altura-dock: 42px;
+
+  &.shell--terminal-aberto {
+    --altura-dock: clamp(190px, 30vh, 340px);
+  }
+}
+
+.nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--largura-nav);
+  overflow-y: auto;
+  z-index: 20;
+}
+
+.conteudo {
+  margin-left: var(--largura-nav);
+  min-height: 100dvh;
+  padding: 30px clamp(16px, 3vw, 44px) calc(var(--altura-dock) + 36px);
+  outline: none;
+}
+
+.dock {
+  position: fixed;
+  left: var(--largura-nav);
+  right: 0;
+  bottom: 0;
+  height: var(--altura-dock);
+  z-index: 15;
+  transition: height 0.18s ease;
+}
+
+.barra-movel {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .barra-movel {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 14px;
+    background: var(--superficie);
+    border-bottom: 1px solid var(--linha);
+
+    app-status-servidor {
+      margin-left: auto;
+    }
+  }
+
+  .barra-movel__marca {
+    font-family: var(--fonte-display);
+    font-weight: 800;
+    font-size: 1.2rem;
+    letter-spacing: -0.04em;
+
+    span {
+      margin-left: 4px;
+      font-family: var(--fonte-mono);
+      font-size: 0.7rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--marca);
+      color: var(--tinta);
+      vertical-align: 3px;
+    }
+  }
+
+  .nav {
+    top: 52px;
+    width: min(320px, 86vw);
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+    box-shadow: none;
+  }
+
+  .shell--menu-aberto .nav {
+    transform: none;
+    box-shadow: 8px 0 30px rgb(14 23 38 / 18%);
+  }
+
+  .conteudo {
+    margin-left: 0;
+    padding-top: 22px;
+  }
+
+  .dock {
+    left: 0;
+  }
+}

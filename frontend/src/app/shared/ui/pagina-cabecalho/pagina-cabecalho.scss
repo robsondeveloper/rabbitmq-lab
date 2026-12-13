@@ -1,0 +1,30 @@
+:host {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 22px;
+  max-width: 78ch;
+}
+
+.chave-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  code {
+    font-size: 0.95rem;
+    color: var(--cor-tipo);
+    font-weight: 600;
+  }
+}
+
+h1 {
+  font-size: clamp(1.8rem, 1.2rem + 2vw, 2.6rem);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  font-variation-settings: 'opsz' 96;
+}
+
+.abertura {
+  color: var(--tinta-2);
+  font-size: 1.02rem;
+}

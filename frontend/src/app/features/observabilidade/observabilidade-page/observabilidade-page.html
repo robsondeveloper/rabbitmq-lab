@@ -1,0 +1,511 @@
+<app-pagina-cabecalho
+  tipo="metricas"
+  caminho="/api/queues/lab · :15692/metrics"
+  titulo="Observabilidade"
+>
+  <p>
+    O painel de saúde das filas da loja durante uma carga. Os números vêm da
+    <strong>API de gerenciamento</strong> (<code>/api/overview</code>, <code>/api/queues/lab</code>)
+    e os mesmos números existem no formato <strong>Prometheus</strong>
+    (<code>rabbitmq-1:15692/metrics</code>), que o backend lê pela rede interna do compose.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>Ligue o gerador de carga com o consumidor lento.</li>
+        <li>
+          Veja crescerem <code>ready</code> (prontas) e <code>unacked</code> (não confirmadas) no
+          painel.
+        </li>
+        <li>Compare o mesmo número na API de gerenciamento e no formato Prometheus.</li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> fila crescendo = produtor mais rápido que consumidor. As métricas
+        Prometheus agregadas ficam prontas para o opentelemetry-lab.
+      </p>
+    </div>
+
+    <!-- Carga ------------------------------------------------------------------------------ -->
+    <section class="painel" aria-labelledby="titulo-carga">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-carga">Gerador de carga e consumidor lento</h2>
+        <span class="badge" [class.badge--ok]="sessao.estado() === 'conectado'"
+          >SSE: {{ sessao.estado() }}</span
+        >
+      </div>
+      <div class="formulario">
+        <label class="campo campo--largo">
+          <span>Fila</span>
+          <select (change)="escolherFila($event)" [disabled]="cargaLigada() || !!lento()">
+            @for (n of nomesFilas(); track n) {
+              <option [value]="n" [selected]="fila() === n">{{ n }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--curto">
+          <span>Mensagens/s</span>
+          <input
+            type="number"
+            min="1"
+            max="200"
+            [value]="porSegundo()"
+            (input)="porSegundo.set(numeroDe($event, 20))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>Atraso (ms)</span>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            step="100"
+            [value]="atrasoMs()"
+            (input)="atrasoMs.set(numeroDe($event, 2000))"
+          />
+        </label>
+        <label class="campo campo--curto">
+          <span>Prefetch</span>
+          <input
+            type="number"
+            min="0"
+            max="1000"
+            [value]="prefetch()"
+            (input)="prefetch.set(numeroDe($event, 5))"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        @if (!cargaLigada()) {
+          <button
+            type="button"
+            class="botao botao--tipo"
+            (click)="alternarCarga(true)"
+            [disabled]="alterandoCarga()"
+          >
+            Ligar gerador de carga
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="botao botao--perigo"
+            (click)="alternarCarga(false)"
+            [disabled]="alterandoCarga()"
+          >
+            Desligar gerador de carga
+          </button>
+        }
+        @if (!lento()) {
+          <button
+            type="button"
+            class="botao"
+            (click)="iniciarLento()"
+            [disabled]="iniciandoLento()"
+          >
+            Iniciar consumidor lento
+          </button>
+        } @else {
+          <button type="button" class="botao botao--perigo" (click)="pararLento()">
+            Parar consumidor lento
+          </button>
+        }
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (erroCarga(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+      <div aria-live="polite">
+        @if (carga(); as c) {
+          <p class="estado-carga">
+            Gerador {{ c.ligado ? 'ligado' : 'desligado' }}: {{ c.porSegundo }}/s em
+            <code>{{ c.fila }}</code> ({{ c.publicadas }} publicadas até a última resposta).
+          </p>
+        }
+        @if (lento(); as l) {
+          <dl class="metricas">
+            <div>
+              <dt>Consumidor lento</dt>
+              <dd>{{ l.atrasoMs }} ms · prefetch {{ l.prefetch }}</dd>
+            </div>
+            <div>
+              <dt>Recebidas</dt>
+              <dd>{{ l.recebidas }}</dd>
+            </div>
+            <div>
+              <dt>Confirmadas</dt>
+              <dd>{{ l.confirmadas }}</dd>
+            </div>
+            <div>
+              <dt>Pendentes (unacked)</dt>
+              <dd>{{ l.pendentes }}</dd>
+            </div>
+          </dl>
+        }
+      </div>
+      <p class="fraco nota">
+        Com {{ porSegundo() }}/s entrando e 1 mensagem a cada {{ atrasoMs() }} ms saindo, as não
+        confirmadas param no prefetch ({{ prefetch() }}) e o resto acumula como prontas. Sair da
+        tela desliga a carga e o consumidor.
+      </p>
+    </section>
+
+    <!-- Painel ----------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-painel">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-painel">Painel</h2>
+        <div class="acoes">
+          <label class="campo-check">
+            <input
+              type="checkbox"
+              [checked]="automatico()"
+              (change)="automatico.set(marcadoDe($event))"
+            />
+            Atualizar sozinho (3 s)
+          </label>
+          <button
+            type="button"
+            class="botao botao--mini"
+            (click)="carregarPainel()"
+            [disabled]="carregandoPainel()"
+          >
+            {{ carregandoPainel() ? 'Lendo…' : 'Atualizar painel' }}
+          </button>
+        </div>
+      </div>
+
+      @if (painel(); as p) {
+        <h3 class="subtitulo">Taxas do cluster</h3>
+        <dl class="metricas">
+          <div>
+            <dt>Publish</dt>
+            <dd>{{ formatarTaxa(p.taxas.publicacao) }}</dd>
+          </div>
+          <div>
+            <dt>Deliver</dt>
+            <dd>{{ formatarTaxa(p.taxas.entrega) }}</dd>
+          </div>
+          <div>
+            <dt>Ack</dt>
+            <dd>{{ formatarTaxa(p.taxas.ack) }}</dd>
+          </div>
+          <div>
+            <dt>Redelivery</dt>
+            <dd>{{ formatarTaxa(p.taxas.redelivery) }}</dd>
+          </div>
+        </dl>
+        <h3 class="subtitulo">Totais</h3>
+        <dl class="metricas">
+          <div>
+            <dt>Mensagens</dt>
+            <dd>{{ p.totais.mensagens }}</dd>
+          </div>
+          <div>
+            <dt>Prontas (ready)</dt>
+            <dd>{{ p.totais.prontas }}</dd>
+          </div>
+          <div>
+            <dt>Não confirmadas (unacked)</dt>
+            <dd>{{ p.totais.naoConfirmadas }}</dd>
+          </div>
+        </dl>
+
+        <div aria-live="polite">
+          @if (filaEscolhida(); as f) {
+            <p class="tendencia" [attr.data-tendencia]="tendencia()">
+              <code>{{ f.nome }}</code>: {{ f.prontas }} prontas, {{ f.naoConfirmadas }} não
+              confirmadas.
+              @switch (tendencia()) {
+                @case ('crescendo') {
+                  <strong>Crescendo</strong> (+{{ variacao().prontas }} prontas,
+                  {{ variacao().naoConfirmadas >= 0 ? '+' : ''
+                  }}{{ variacao().naoConfirmadas }} unacked em {{ variacao().segundos }} s): o
+                  produtor está mais rápido que o consumidor.
+                }
+                @case ('caindo') {
+                  <strong>Esvaziando</strong> ({{ variacao().prontas }} prontas em
+                  {{ variacao().segundos }} s): o consumidor está vencendo.
+                }
+                @case ('estavel') {
+                  <strong>Estável</strong> nos últimos {{ variacao().segundos }} s.
+                }
+                @default {
+                  Aguardando mais amostras para medir a tendência.
+                }
+              }
+            </p>
+          }
+        </div>
+
+        <div class="painel__topo filas-topo">
+          <h3 class="subtitulo">Filas</h3>
+          <label class="campo-check">
+            <input
+              type="checkbox"
+              [checked]="soAtivas()"
+              (change)="soAtivas.set(marcadoDe($event))"
+            />
+            Só filas com mensagens ou consumidores
+          </label>
+        </div>
+        <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: filas do painel">
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Fila</th>
+                <th scope="col" class="num">Prontas</th>
+                <th scope="col" class="num">Não confirmadas</th>
+                <th scope="col" class="num">Consumidores</th>
+                <th scope="col" class="num">Utilização</th>
+                <th scope="col" class="num">Publish</th>
+                <th scope="col" class="num">Deliver</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of filasVisiveis(); track f.nome) {
+                <tr [class.escolhida]="f.nome === fila()">
+                  <td>
+                    <code>{{ f.nome }}</code>
+                    @if (f.nome === fila()) {
+                      <span class="badge badge--tipo">carga</span>
+                    }
+                  </td>
+                  <td class="num">{{ f.prontas }}</td>
+                  <td class="num">{{ f.naoConfirmadas }}</td>
+                  <td class="num">{{ f.consumidores }}</td>
+                  <td class="num">{{ formatarUtilizacao(f.utilizacao) }}</td>
+                  <td class="num">{{ formatarTaxa(f.taxaPublicacao) }}</td>
+                  <td class="num">{{ formatarTaxa(f.taxaEntrega) }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="7" class="vazio">Nenhuma fila com mensagens ou consumidores.</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="fraco nota">
+          A API de gerenciamento recalcula estatísticas e taxas a cada 5 s
+          (<code>collect_statistics_interval</code>).
+        </p>
+      } @else if (!erroPainel()) {
+        <p class="vazio">Lendo o painel…</p>
+      }
+      <div class="mensagens" aria-live="polite">
+        @if (erroPainel(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+    </section>
+
+    <!-- Prometheus ------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-prometheus">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-prometheus">Formato Prometheus</h2>
+        <span class="painel__nota">rabbitmq-1:15692, só na rede interna</span>
+      </div>
+      <div class="formulario">
+        <label class="campo">
+          <span>Caminho</span>
+          <select (change)="escolherCaminho($event)">
+            <option value="/metrics/per-object" [selected]="caminho() === '/metrics/per-object'">
+              /metrics/per-object
+            </option>
+            <option value="/metrics" [selected]="caminho() === '/metrics'">
+              /metrics (agregado)
+            </option>
+          </select>
+        </label>
+        <label class="campo campo--largo">
+          <span>Filtro (no backend)</span>
+          <input
+            type="text"
+            class="mono"
+            spellcheck="false"
+            maxlength="120"
+            placeholder="lab.tarefas.emails"
+            [value]="filtro()"
+            (input)="filtro.set(valorDe($event))"
+            (keydown.enter)="lerPrometheus()"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--tipo"
+          (click)="lerPrometheus()"
+          [disabled]="lendoMetricas()"
+        >
+          {{ lendoMetricas() ? 'Lendo…' : 'Ler o Prometheus' }}
+        </button>
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (erroMetricas(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (metricas(); as m) {
+          <div class="resultado">
+            <dl class="metricas">
+              <div>
+                <dt>Caminho</dt>
+                <dd class="pequeno">{{ m.caminho }}</dd>
+              </div>
+              <div>
+                <dt>Linhas no total</dt>
+                <dd>{{ m.totalLinhas }}</dd>
+              </div>
+              <div>
+                <dt>Com o filtro</dt>
+                <dd>{{ m.linhasFiltradas }}</dd>
+              </div>
+              <div>
+                <dt>Recebidas</dt>
+                <dd>{{ m.linhas.length }}</dd>
+              </div>
+            </dl>
+            @if (m.linhas.length < m.linhasFiltradas) {
+              <p class="aviso-msg">
+                O backend devolveu só as primeiras {{ m.linhas.length }} de {{ m.linhasFiltradas }}
+                linhas: refine o filtro.
+              </p>
+            }
+
+            @if (m.comparacao.length) {
+              <h3 class="subtitulo">API de gerenciamento × Prometheus</h3>
+              <div
+                class="rolagem-x"
+                tabindex="0"
+                role="region"
+                aria-label="Tabela: comparação API e Prometheus"
+              >
+                <table class="tabela tabela--compacta">
+                  <thead>
+                    <tr>
+                      <th scope="col">Métrica Prometheus</th>
+                      <th scope="col" class="num">Prometheus</th>
+                      <th scope="col">Campo da API</th>
+                      <th scope="col" class="num">API</th>
+                      <th scope="col">Confere</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (c of m.comparacao; track c.metrica) {
+                      <tr>
+                        <td>
+                          <code>{{ c.metrica }}</code>
+                        </td>
+                        <td class="num">{{ c.prometheus ?? '—' }}</td>
+                        <td>
+                          <code>{{ c.campoApi }}</code>
+                        </td>
+                        <td class="num">{{ c.api ?? '—' }}</td>
+                        <td>
+                          @switch (compararMetrica(c)) {
+                            @case ('igual') {
+                              <span class="badge badge--ok">igual</span>
+                            }
+                            @case ('diferente') {
+                              <span class="badge badge--alerta">diferente</span>
+                            }
+                            @default {
+                              <span class="badge">sem dado</span>
+                            }
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="fraco nota">
+                Sem comparação: ela aparece com <code>/metrics/per-object</code> e o nome de uma
+                fila no filtro.
+              </p>
+            }
+            @if (m.observacao) {
+              <p class="callout observacao">{{ m.observacao }}</p>
+            }
+
+            <h3 class="subtitulo">Linhas cruas</h3>
+            <div class="formulario">
+              <label class="campo campo--largo">
+                <span>Refinar no navegador</span>
+                <input
+                  type="search"
+                  class="mono"
+                  spellcheck="false"
+                  placeholder="messages_ready"
+                  [value]="refino()"
+                  (input)="refino.set(valorDe($event))"
+                />
+              </label>
+              <label class="campo-check">
+                <input
+                  type="checkbox"
+                  [checked]="semComentarios()"
+                  (change)="semComentarios.set(marcadoDe($event))"
+                />
+                Esconder # HELP e # TYPE
+              </label>
+            </div>
+            <p class="fraco nota">{{ linhasVisiveis().length }} linhas exibidas.</p>
+            <pre
+              class="bloco-codigo linhas"
+              tabindex="0"
+              role="region"
+              aria-label="Linhas cruas do Prometheus"
+              >{{ linhasVisiveis().join('\n') }}</pre>
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-observabilidade">
+    <h2 id="conceito-observabilidade">Conceito</h2>
+
+    <h3>Ready × unacked</h3>
+    <p>
+      <strong>Prontas</strong> (<code>messages_ready</code>) esperam um consumidor;
+      <strong>não confirmadas</strong> (<code>messages_unacknowledged</code>) já foram entregues e
+      aguardam o ack. O prefetch limita as não confirmadas por consumidor; o que sobra acumula como
+      prontas.
+    </p>
+
+    <h3>Taxas e utilização</h3>
+    <p>
+      <code>message_stats</code> traz contadores e taxas (publish, deliver, ack, redeliver).
+      <code>consumer_utilisation</code> é a fração do tempo em que a fila consegue entregar na hora:
+      perto de 100% os consumidores dão conta; baixa, eles estão saturados (ou o prefetch é
+      pequeno).
+    </p>
+
+    <h3>API de gerenciamento × Prometheus</h3>
+    <p>
+      A API (porta 15672) é para gente e scripts: JSON, com estatísticas coletadas a cada 5 s. O
+      plugin
+      <code>rabbitmq_prometheus</code> (porta 15692) expõe texto para coletores:
+      <code>/metrics</code> agrega por nó (barato), <code>/metrics/per-object</code> traz uma série
+      por fila/conexão/canal (caro em clusters grandes). No lab a porta 15692 não sai do compose:
+      quem lê é o backend.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Em produção, prefira <code>/metrics</code> (agregado) ou <code>/metrics/detailed</code> com as
+      famílias necessárias: <code>/metrics/per-object</code> com milhares de filas pesa no broker e
+      no Prometheus.
+    </div>
+  </aside>
+</div>

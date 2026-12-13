@@ -1,0 +1,86 @@
+.pequeno {
+  font-size: 0.86rem;
+  word-break: break-all;
+}
+
+.subtitulo {
+  margin-top: 14px;
+}
+
+.cli-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.8rem;
+
+  code {
+    word-break: break-all;
+  }
+}
+
+.linha-2 {
+  margin-top: 10px;
+}
+
+.dica {
+  margin-top: 8px;
+  font-size: 0.86rem;
+}
+
+.barras {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.86rem;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 15rem) minmax(80px, 1fr) max-content;
+    align-items: center;
+    gap: 10px;
+  }
+}
+
+.barra {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--superficie-2);
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    background: var(--cor-tipo);
+  }
+}
+
+.lista-lida {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.corpos {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: 0.84rem;
+}
+
+.corpos--rolagem {
+  max-height: 260px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+}
+
+.painel__nota + .formulario {
+  margin-top: 10px;
+}

@@ -1,0 +1,97 @@
+.subtitulo {
+  margin-top: 16px;
+}
+
+.ordem-rolagem {
+  max-height: 360px;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio);
+}
+
+.ordem {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 0.86rem;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+}
+
+.ordem__vip {
+  background: color-mix(in srgb, var(--cor-tipo) 7%, white);
+}
+
+.nota-atraso {
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+
+.situacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.92rem;
+}
+
+.uso {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.uso__barra {
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--superficie-2);
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    background: var(--cor-tipo);
+  }
+}
+
+.uso__barra--alarme span {
+  background: var(--perigo);
+}
+
+.comando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--raio);
+  background: var(--superficie-2);
+  font-size: 0.8rem;
+
+  code {
+    flex: 1 1 260px;
+    word-break: break-all;
+  }
+}
+
+.erro-msg .status-http {
+  flex: none;
+}
+
+.painel__nota + .formulario {
+  margin-top: 10px;
+}

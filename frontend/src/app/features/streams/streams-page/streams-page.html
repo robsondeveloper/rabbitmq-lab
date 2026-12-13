@@ -1,0 +1,621 @@
+<app-pagina-cabecalho tipo="stream" caminho="lab.eventos · super stream" titulo="Streams">
+  <p>
+    Um <strong>stream</strong> é um log só de acréscimo dentro do RabbitMQ: cada evento ganha um
+    <em>offset</em> e fica guardado até a retenção (<code>x-max-age</code>,
+    <code>x-max-length-bytes</code>) descartar os segmentos antigos. Consumir
+    <strong>não</strong> apaga: vários consumidores releem o histórico de pedidos, cada um de onde
+    quiser. O cenário é o histórico de eventos de pedidos (<code>lab.eventos</code>) e um
+    <em>super stream</em> com 3 partições (<code>lab.eventos-particionados</code>).
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>Publique 50 eventos e leia desde <code>FIRST</code>.</li>
+        <li>
+          Abra um segundo consumidor em <code>next</code> (painel “Consumidor contínuo”) e publique
+          mais 5: só os 5 novos chegam a ele.
+        </li>
+        <li>
+          Releia a partir de um timestamp (use <em>Usar a hora de um evento lido</em> para
+          preencher).
+        </li>
+        <li>Publique no super stream e veja a distribuição pelas partições.</li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> ler não apaga. Leia duas vezes desde <code>FIRST</code> e compare
+        os offsets: é o mesmo modelo do Valkey Streams e uma prévia do Kafka.
+      </p>
+    </div>
+
+    <!-- Estado ----------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-estado">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-estado">Estado do stream</h2>
+        <button
+          type="button"
+          class="botao botao--mini"
+          (click)="carregarEstado()"
+          [disabled]="carregandoEstado()"
+        >
+          {{ carregandoEstado() ? 'Lendo…' : 'Atualizar estado' }}
+        </button>
+      </div>
+
+      @if (estado(); as e) {
+        <dl class="metricas" aria-live="polite">
+          <div>
+            <dt>Mensagens</dt>
+            <dd>{{ e.stream.mensagens }}</dd>
+          </div>
+          <div>
+            <dt>Líder</dt>
+            <dd class="pequeno">{{ e.stream.lider ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>Réplicas</dt>
+            <dd>{{ e.stream.membros.length }}</dd>
+          </div>
+          <div>
+            <dt>Retenção (idade)</dt>
+            <dd>{{ retencao().idade }}</dd>
+          </div>
+          <div>
+            <dt>Retenção (tamanho)</dt>
+            <dd>{{ retencao().bytes }}</dd>
+          </div>
+          <div>
+            <dt>Segmento</dt>
+            <dd>{{ retencao().segmento }}</dd>
+          </div>
+        </dl>
+
+        <h3 class="subtitulo">
+          Membros de <code>{{ e.stream.nome }}</code>
+        </h3>
+        <ul class="chips">
+          @for (m of e.stream.membros; track m) {
+            <li class="chip" [class.chip--destaque]="m === e.stream.lider">
+              {{ m }}{{ m === e.stream.lider ? ' (líder)' : '' }}
+            </li>
+          }
+        </ul>
+
+        <h3 class="subtitulo">Argumentos</h3>
+        <dl class="pares">
+          @for (a of argumentos(); track a.chave) {
+            <dt>
+              <code>{{ a.chave }}</code>
+            </dt>
+            <dd class="mono">{{ a.valor }}</dd>
+          }
+        </dl>
+
+        <h3 class="subtitulo">Partições do super stream <code>lab.eventos-particionados</code></h3>
+        <div
+          class="rolagem-x"
+          tabindex="0"
+          role="region"
+          aria-label="Tabela: partições do super stream"
+        >
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Partição</th>
+                <th scope="col" class="num">Mensagens</th>
+                <th scope="col">Líder</th>
+                <th scope="col" class="num">Réplicas</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of e.particoes; track p.nome) {
+                <tr>
+                  <td>
+                    <code>{{ p.nome }}</code>
+                  </td>
+                  <td class="num">{{ p.mensagens }}</td>
+                  <td class="mono">{{ p.lider ?? '—' }}</td>
+                  <td class="num">{{ p.membros.length }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="vazio">
+                    Super stream sem partições (rode Preparar dados no Início).
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="cli-linha">
+          <code
+            >docker exec -it rabbitmq-lab-rabbitmq-1 rabbitmq-streams stream_status lab.eventos
+            --vhost lab</code
+          >
+          <app-botao-copiar
+            texto="docker exec -it rabbitmq-lab-rabbitmq-1 rabbitmq-streams stream_status lab.eventos --vhost lab"
+            rotulo="Copiar comando stream_status"
+          />
+        </p>
+      } @else if (!erroEstado()) {
+        <p class="vazio">Lendo o estado do stream…</p>
+      }
+      <div class="mensagens" aria-live="polite">
+        @if (erroEstado(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+    </section>
+
+    <!-- Publicar --------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-publicar">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-publicar">Publicar eventos</h2>
+        <span class="painel__nota">producer do protocolo stream, com confirmação</span>
+      </div>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Quantidade</span>
+          <input
+            type="number"
+            min="1"
+            max="1000"
+            [value]="quantidade()"
+            (input)="quantidade.set(numeroDe($event, 50))"
+          />
+        </label>
+        <div class="acoes">
+          <button
+            type="button"
+            class="botao botao--tipo"
+            (click)="publicar(false)"
+            [disabled]="publicando() || quantidade() < 1"
+          >
+            Publicar no stream
+          </button>
+          <button
+            type="button"
+            class="botao"
+            (click)="publicar(true)"
+            [disabled]="publicando() || quantidade() < 1"
+          >
+            Publicar no super stream
+          </button>
+        </div>
+      </div>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroPublicacao(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (publicacao(); as p) {
+          <div class="resultado">
+            <span class="resultado__rotulo">Resultado</span>
+            <p>
+              <strong>{{ p.publicadas }}</strong> publicadas e
+              <strong>{{ p.confirmadas }}</strong> confirmadas em <code>{{ p.destino }}</code>.
+            </p>
+            @if (distribuicao().length) {
+              <h3 class="subtitulo">Distribuição por partição (hash do id do pedido)</h3>
+              <ul class="barras">
+                @for (f of distribuicao(); track f.nome) {
+                  <li>
+                    <code>{{ f.nome }}</code>
+                    <span
+                      class="barra"
+                      role="meter"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      [attr.aria-valuenow]="f.percentual"
+                      [attr.aria-label]="
+                        f.nome + ': ' + f.quantidade + ' eventos, ' + f.percentual + '%'
+                      "
+                    >
+                      <span [style.width.%]="f.percentual"></span>
+                    </span>
+                    <span class="mono">{{ f.quantidade }} ({{ f.percentual }}%)</span>
+                  </li>
+                }
+              </ul>
+              <p class="fraco">
+                O mesmo pedido sempre cai na mesma partição: a ordem dos eventos de um pedido é
+                preservada dentro dela.
+              </p>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Ler -------------------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-ler">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-ler">Ler a partir de um offset</h2>
+        <span class="painel__nota">lê até o máximo (ou 1,5 s sem novas) e fecha o consumidor</span>
+      </div>
+
+      <div class="formulario">
+        <label class="campo">
+          <span>Offset</span>
+          <select (change)="escolherOffset($event)">
+            @for (t of tiposOffset; track t.valor) {
+              <option [value]="t.valor" [selected]="form().offset === t.valor">
+                {{ t.rotulo }}
+              </option>
+            }
+          </select>
+        </label>
+        @if (offsetExigeValor(form().offset)) {
+          <label class="campo campo--largo">
+            <span>{{
+              form().offset === 'OFFSET' ? 'Valor (número do offset)' : 'Valor (data/hora ISO-8601)'
+            }}</span>
+            <input
+              type="text"
+              class="mono"
+              spellcheck="false"
+              [placeholder]="form().offset === 'OFFSET' ? '10' : '2026-12-13T15:04:05Z'"
+              [value]="form().valor"
+              (input)="alterarForm('valor', valorDe($event))"
+              (keydown.enter)="ler()"
+            />
+          </label>
+        }
+        <label class="campo campo--curto">
+          <span>Máximo</span>
+          <input
+            type="number"
+            min="1"
+            max="500"
+            [value]="form().maximo"
+            (input)="alterarForm('maximo', numeroDe($event, 50))"
+          />
+        </label>
+        <label class="campo">
+          <span>Protocolo</span>
+          <select (change)="escolherProtocolo($event)">
+            <option value="STREAM" [selected]="form().protocolo === 'STREAM'">STREAM (5552)</option>
+            <option value="AMQP" [selected]="form().protocolo === 'AMQP'">
+              AMQP (x-stream-offset)
+            </option>
+          </select>
+        </label>
+      </div>
+      <div class="formulario linha-2">
+        <label class="campo">
+          <span>Consumidor nomeado (opcional)</span>
+          <input
+            type="text"
+            class="mono"
+            spellcheck="false"
+            placeholder="relatorios"
+            [value]="form().consumidor"
+            (input)="alterarForm('consumidor', valorDe($event))"
+          />
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="form().armazenar"
+            (change)="alterarForm('armazenar', marcadoDe($event))"
+          />
+          Armazenar o offset (store_offset)
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="form().superStream"
+            (change)="alterarForm('superStream', marcadoDe($event))"
+          />
+          Ler o super stream
+        </label>
+      </div>
+      <p class="fraco dica">
+        @for (t of tiposOffset; track t.valor) {
+          @if (t.valor === form().offset) {
+            <code>{{ t.valor }}</code>: {{ t.explicacao }}
+          }
+        }
+      </p>
+
+      <div class="acoes acoes--rodape">
+        <button type="button" class="botao botao--tipo" (click)="ler()" [disabled]="lendo()">
+          {{ lendo() ? 'Lendo…' : 'Ler do stream' }}
+        </button>
+        <button
+          type="button"
+          class="botao"
+          (click)="usarTimestampSugerido()"
+          [disabled]="!sugestaoTimestamp()"
+        >
+          Usar a hora de um evento lido
+        </button>
+      </div>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroLeitura(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (leitura(); as l) {
+          <div class="resultado">
+            <span class="resultado__rotulo">
+              {{ l.mensagens.length }} eventos lidos
+              @if (pedidoLido(); as p) {
+                · {{ p.offset }}{{ p.valor ? ' ' + p.valor : '' }} · {{ p.protocolo
+                }}{{ p.superStream ? ' · super stream' : '' }}
+              }
+            </span>
+            <dl class="metricas">
+              <div>
+                <dt>Offset inicial</dt>
+                <dd>{{ l.offsetInicial ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>Offset final</dt>
+                <dd>{{ l.offsetFinal ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>Offset armazenado</dt>
+                <dd>{{ l.offsetArmazenado ?? '—' }}</dd>
+              </div>
+            </dl>
+
+            @if (grupos().length > 1 || pedidoLido()?.superStream) {
+              <h3 class="subtitulo">Por partição</h3>
+              <ul class="chips">
+                @for (g of grupos(); track g.particao) {
+                  <li class="chip">{{ g.particao }}: {{ g.quantidade }}</li>
+                }
+              </ul>
+            }
+
+            <div
+              class="rolagem-x lista-lida"
+              tabindex="0"
+              role="region"
+              aria-label="Tabela: eventos lidos"
+            >
+              <table class="tabela tabela--compacta">
+                <thead>
+                  <tr>
+                    <th scope="col" class="num">Offset</th>
+                    <th scope="col">Hora</th>
+                    @if (pedidoLido()?.superStream) {
+                      <th scope="col">Partição</th>
+                    }
+                    <th scope="col">Corpo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of l.mensagens; track $index) {
+                    <tr>
+                      <td class="num">{{ m.offset ?? '—' }}</td>
+                      <td class="mono">{{ m.hora ? formatarData(m.hora) : '—' }}</td>
+                      @if (pedidoLido()?.superStream) {
+                        <td>
+                          <code>{{ m.particao ?? '—' }}</code>
+                        </td>
+                      }
+                      <td class="mono">{{ m.corpo }}</td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td [attr.colspan]="pedidoLido()?.superStream ? 4 : 3" class="vazio">
+                        Nada lido: com NEXT (ou um offset além do fim) só chegaria o que fosse
+                        publicado durante a leitura.
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (pedidoLido()?.protocolo === 'AMQP') {
+              <p class="fraco">
+                Por AMQP a hora do chunk não vem na entrega e não há offset armazenado: o cliente
+                guarda a própria posição.
+              </p>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Ler duas vezes --------------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-releitura">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-releitura">Ler não apaga</h2>
+        <span class="painel__nota">duas leituras seguidas desde FIRST (10 eventos)</span>
+      </div>
+      <div class="acoes">
+        <button
+          type="button"
+          class="botao botao--tipo"
+          (click)="lerDuasVezes()"
+          [disabled]="relendo()"
+        >
+          {{ relendo() ? 'Lendo…' : 'Ler duas vezes desde FIRST' }}
+        </button>
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (erroReleitura(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+      <div aria-live="polite">
+        @if (releituras(); as r) {
+          <div class="resultado">
+            <div class="grade-2">
+              @for (l of r; track $index) {
+                <div>
+                  <h3 class="subtitulo">{{ $index + 1 }}ª leitura</h3>
+                  <p class="mono">
+                    offsets {{ l.offsetInicial ?? '—' }} a {{ l.offsetFinal ?? '—' }}
+                  </p>
+                  <ol class="corpos">
+                    @for (m of l.mensagens; track $index) {
+                      <li>
+                        <span class="mono">#{{ m.offset }}</span> {{ m.corpo }}
+                      </li>
+                    }
+                  </ol>
+                </div>
+              }
+            </div>
+            @if (iguais()) {
+              <p class="ok-msg">
+                Mesmos offsets e mesmos corpos nas duas leituras: o stream não removeu nada ao
+                entregar.
+              </p>
+            } @else {
+              <p class="aviso-msg">
+                As leituras diferem (stream vazio ou a retenção descartou um segmento entre elas).
+              </p>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Consumidor contínuo ---------------------------------------------------------------- -->
+    <section class="painel" aria-labelledby="titulo-continuo">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-continuo">Consumidor contínuo</h2>
+        <span class="badge" [class.badge--ok]="sessao.estado() === 'conectado'">
+          SSE: {{ sessao.estado() }}
+        </span>
+      </div>
+      <p class="painel__nota">
+        Um consumidor do protocolo stream que fica aberto no backend (<code>{{ nomeContinuo }}</code
+        >). Em <code>next</code> ele só recebe o que for publicado depois de conectar.
+      </p>
+      <div class="formulario">
+        <label class="campo">
+          <span>Offset do consumidor</span>
+          <select (change)="escolherOffsetContinuo($event)" [disabled]="continuoAtivo()">
+            <option value="next" [selected]="offsetContinuo() === 'next'">next</option>
+            <option value="first" [selected]="offsetContinuo() === 'first'">first</option>
+            <option value="last" [selected]="offsetContinuo() === 'last'">last</option>
+          </select>
+        </label>
+        <div class="acoes">
+          @if (!continuoAtivo()) {
+            <button
+              type="button"
+              class="botao botao--tipo"
+              (click)="abrirContinuo()"
+              [disabled]="iniciandoContinuo()"
+            >
+              Abrir consumidor contínuo
+            </button>
+          } @else {
+            <button type="button" class="botao botao--perigo" (click)="pararContinuo()">
+              Parar consumidor contínuo
+            </button>
+          }
+          <button
+            type="button"
+            class="botao"
+            (click)="publicar(false, 5)"
+            [disabled]="publicando()"
+          >
+            Publicar mais 5
+          </button>
+          <button
+            type="button"
+            class="botao botao--fantasma"
+            (click)="sessao.limparEventos()"
+            [disabled]="!entregasContinuo().length"
+          >
+            Limpar entregas
+          </button>
+        </div>
+      </div>
+      <div class="mensagens" aria-live="polite">
+        @if (erroContinuo(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+      <div aria-live="polite">
+        <p class="resultado__rotulo">{{ entregasContinuo().length }} entregas recebidas</p>
+        @if (entregasContinuo().length) {
+          <div
+            class="corpos--rolagem"
+            tabindex="0"
+            role="region"
+            aria-label="Lista: entregas do consumidor contínuo"
+          >
+            <ol class="corpos">
+              @for (e of entregasContinuo(); track $index) {
+                <li>
+                  <span class="mono">#{{ e.mensagem?.offset ?? '—' }}</span>
+                  {{ e.mensagem?.corpo ?? e.detalhe }}
+                </li>
+              }
+            </ol>
+          </div>
+        } @else {
+          <p class="vazio">Nenhuma entrega ainda.</p>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-streams">
+    <h2 id="conceito-streams">Conceito</h2>
+
+    <h3>Fila × stream</h3>
+    <p>
+      Numa fila, a mensagem confirmada some. Num stream (<code>x-queue-type=stream</code>), ela é
+      gravada em segmentos no disco, replicada nos 3 nós, e cada consumidor só move um
+      <em>ponteiro</em> (o offset). Releitura, auditoria e novos consumidores lendo o passado são de
+      graça.
+    </p>
+
+    <h3>OffsetSpecification</h3>
+    <ul>
+      <li><code>first</code>: o mais antigo ainda retido.</li>
+      <li><code>last</code>: o início do último <em>chunk</em> (pode trazer alguns eventos).</li>
+      <li><code>next</code>: só o que chegar depois.</li>
+      <li>
+        <code>offset(n)</code> e <code>timestamp</code>: um ponto exato ou uma hora (granularidade
+        de chunk).
+      </li>
+    </ul>
+
+    <h3>Offset armazenado</h3>
+    <p>
+      No protocolo stream, um consumidor <strong>nomeado</strong> grava a posição no próprio stream
+      (<code>store_offset</code>) e a recupera depois (<code>query_offset</code>). Por AMQP não
+      existe: o cliente guarda a posição (o backend responde 400 se você pedir ARMAZENADO por AMQP).
+    </p>
+
+    <h3>Retenção</h3>
+    <p>
+      <code>x-max-age</code> e <code>x-max-length-bytes</code> apagam <em>segmentos inteiros</em>
+      (aqui de até 5 MB) do mais antigo para o mais novo; nunca mensagem por mensagem.
+    </p>
+
+    <h3>Super stream</h3>
+    <p>
+      Um nome lógico sobre N streams (partições). O producer escolhe a partição pelo hash da chave
+      (o id do pedido), como as partições de um tópico Kafka.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Do host, só o nó 1 publica a porta stream: o cliente usa um <code>AddressResolver</code> fixo
+      no nó 1, já que o broker redireciona para o líder pelo <code>advertised_host</code>.
+    </div>
+  </aside>
+</div>

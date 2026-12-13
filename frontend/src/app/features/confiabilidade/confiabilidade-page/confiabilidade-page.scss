@@ -1,0 +1,65 @@
+.pequeno {
+  font-size: 0.82rem;
+  color: var(--tinta-3);
+}
+
+.tabela--compacta {
+  font-size: 0.82rem;
+}
+
+.matriz {
+  th[scope='row'] {
+    white-space: nowrap;
+  }
+
+  td {
+    vertical-align: top;
+    min-width: 200px;
+  }
+}
+
+.celula {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: 8px 10px;
+  border-radius: var(--raio);
+  border: 1px solid color-mix(in srgb, var(--cor-tipo) 25%, white);
+  background: color-mix(in srgb, var(--cor-tipo) 5%, white);
+
+  &[data-existe='false'] {
+    border-style: dashed;
+    border-color: var(--perigo);
+    background: var(--perigo-fundo);
+  }
+}
+
+.celula__fila {
+  font-size: 0.78rem;
+  word-break: break-all;
+}
+
+.celula__numero {
+  margin: 0;
+  font-size: 0.95rem;
+
+  strong {
+    font-family: var(--fonte-mono);
+    font-size: 1.3rem;
+  }
+}
+
+.celula__antes,
+.celula__esperado {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--tinta-2);
+}
+
+.comando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}

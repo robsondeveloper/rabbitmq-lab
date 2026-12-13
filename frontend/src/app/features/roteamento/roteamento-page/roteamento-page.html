@@ -1,0 +1,375 @@
+<app-pagina-cabecalho tipo="exchange" caminho="lab.pedidos · topic" titulo="Exchanges e roteamento">
+  <p>
+    A loja emite eventos como <code>pedido.criado.sp</code>, <code>pedido.cancelado.rj</code> e
+    <code>pagamento.aprovado.sp</code>. O produtor publica sempre numa <strong>exchange</strong>; é
+    ela que, olhando a <em>routing key</em> (ou os cabeçalhos) e os <strong>bindings</strong>,
+    decide para quais filas copiar: por estado, por tipo de evento e para a auditoria. Publique e
+    veja, fila a fila, quem recebeu.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>
+          Publique <code>pedido.criado.sp</code> em <code>lab.pedidos</code> e veja quais filas
+          receberam.
+        </li>
+        <li>
+          Crie o binding <code>pedido.*.rj</code> de <code>lab.pedidos</code> para
+          <code>lab.pedidos.rj</code> e publique <code>pedido.criado.rj</code>.
+        </li>
+        <li>
+          Publique uma routing key sem binding em <code>lab.direto</code> com
+          <em>mandatory</em> (volta um <code>basic.return 312</code>) e depois em
+          <code>lab.pedidos</code>, que tem <em>alternate exchange</em>.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> sem <code>mandatory</code> nem alternate exchange, a mensagem não
+        roteada some em silêncio: o broker ainda confirma a publicação (<code>basic.ack</code>).
+      </p>
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-publicar">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-publicar">Publicar um evento</h2>
+        <span class="painel__nota">confirm.select + basic.publish</span>
+      </div>
+
+      <div class="formulario">
+        <label class="campo">
+          <span>Exchange</span>
+          <select (change)="exchange.set(valorDe($event))">
+            @for (e of exchanges(); track e.nome) {
+              <option [value]="e.nome" [selected]="exchange() === e.nome">
+                {{ e.nome }} ({{ e.tipo }})
+              </option>
+            }
+            @if (!exchanges().length) {
+              <option [value]="exchange()" selected>{{ exchange() }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--largo">
+          <span>Routing key</span>
+          <input
+            type="text"
+            class="mono"
+            spellcheck="false"
+            [value]="routingKey()"
+            (input)="routingKey.set(valorDe($event))"
+            (keydown.enter)="publicar()"
+          />
+        </label>
+        <label class="campo-check">
+          <input
+            type="checkbox"
+            [checked]="mandatory()"
+            (change)="mandatory.set(marcadoDe($event))"
+          />
+          mandatory
+        </label>
+      </div>
+
+      <div class="acoes sugestoes" role="group" aria-label="Routing keys sugeridas">
+        @for (rk of sugestoes; track rk) {
+          <button
+            type="button"
+            class="botao botao--mini"
+            [attr.aria-pressed]="routingKey() === rk"
+            (click)="routingKey.set(rk)"
+          >
+            {{ rk }}
+          </button>
+        }
+      </div>
+
+      <div class="grade-2 acoes--rodape">
+        <label class="campo">
+          <span>Corpo</span>
+          <textarea
+            class="textarea-mono"
+            rows="3"
+            spellcheck="false"
+            [value]="corpo()"
+            (input)="corpo.set(valorDe($event))"
+          ></textarea>
+        </label>
+        @if (tipoExchange() === 'headers') {
+          <label class="campo">
+            <span>Cabeçalhos (chave=valor, um por linha)</span>
+            <textarea
+              class="textarea-mono"
+              rows="3"
+              spellcheck="false"
+              [value]="cabecalhosTexto()"
+              (input)="cabecalhosTexto.set(valorDe($event))"
+            ></textarea>
+          </label>
+        }
+      </div>
+      @if (tipoExchange() === 'headers') {
+        <p class="pequeno">
+          A exchange headers ignora a routing key: compara os cabeçalhos da mensagem com os
+          argumentos de cada binding (<code>x-match=all</code> exige todos, <code>any</code> basta
+          um). Tente <code>vip=sim</code>.
+        </p>
+      }
+
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="publicar()"
+          [disabled]="publicando()"
+        >
+          Publicar mensagem
+        </button>
+      </div>
+
+      <div class="mensagens acoes--rodape" aria-live="polite">
+        @if (erroPublicar(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (roteamento(); as r) {
+          <div class="resultado">
+            <span class="resultado__rotulo">
+              {{ r.exchange }} · <code>{{ r.routingKey || '""' }}</code>
+            </span>
+            <div class="acoes">
+              @if (r.confirmada) {
+                <span class="badge badge--ok">confirmada (basic.ack)</span>
+              } @else {
+                <span class="badge badge--perigo">não confirmada</span>
+              }
+              @if (r.devolvida; as d) {
+                <span class="badge badge--alerta">basic.return {{ d.codigo }} {{ d.texto }}</span>
+              }
+              @if (r.viaAlternateExchange) {
+                <span class="badge badge--tipo">via alternate exchange</span>
+              }
+            </div>
+            <p [class]="r.devolvida || r.viaAlternateExchange ? 'aviso-msg' : 'ok-msg'">
+              {{ resumo() }}
+            </p>
+            <div
+              class="rolagem-x"
+              tabindex="0"
+              role="region"
+              aria-label="Tabela: mensagens por fila antes e depois"
+            >
+              <table class="tabela tabela--compacta">
+                <thead>
+                  <tr>
+                    <th scope="col">Fila candidata</th>
+                    <th scope="col" class="num">Antes</th>
+                    <th scope="col" class="num">Depois</th>
+                    <th scope="col">Recebeu?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (e of r.entregas; track e.fila) {
+                    <tr [class.recebeu]="e.recebeu">
+                      <th scope="row">
+                        <code>{{ e.fila }}</code>
+                      </th>
+                      <td class="mono num">{{ e.antes }}</td>
+                      <td class="mono num">{{ e.depois }}</td>
+                      <td>
+                        @if (e.recebeu) {
+                          <span class="badge badge--ok">✓ recebeu</span>
+                        } @else {
+                          <span class="badge">— não recebeu</span>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="4" class="vazio">A exchange não tem filas ligadas.</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="pequeno">
+              Candidatas = filas ligadas à exchange e à sua alternate exchange, contadas com
+              <code>queue.declare</code> passivo. Outro consumidor ativo pode mascarar a contagem.
+            </p>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-binding">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-binding">Criar ou remover um binding</h2>
+        <span class="painel__nota">queue.bind / queue.unbind</span>
+      </div>
+      <div class="formulario">
+        <label class="campo">
+          <span>Exchange de origem</span>
+          <select (change)="bindingExchange.set(valorDe($event))">
+            @for (e of exchanges(); track e.nome) {
+              <option [value]="e.nome" [selected]="bindingExchange() === e.nome">
+                {{ e.nome }} ({{ e.tipo }})
+              </option>
+            }
+            @if (!exchanges().length) {
+              <option [value]="bindingExchange()" selected>{{ bindingExchange() }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo">
+          <span>Fila de destino</span>
+          <select (change)="bindingFila.set(valorDe($event))">
+            @for (f of filas(); track f.nome) {
+              <option [value]="f.nome" [selected]="bindingFila() === f.nome">{{ f.nome }}</option>
+            }
+            @if (!filas().length) {
+              <option [value]="bindingFila()" selected>{{ bindingFila() }}</option>
+            }
+          </select>
+        </label>
+        <label class="campo campo--largo">
+          <span>Routing key (padrão)</span>
+          <input
+            type="text"
+            class="mono"
+            spellcheck="false"
+            [value]="bindingRoutingKey()"
+            (input)="bindingRoutingKey.set(valorDe($event))"
+          />
+        </label>
+      </div>
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="criarBinding()"
+          [disabled]="alterandoBinding()"
+        >
+          Criar binding
+        </button>
+        <button
+          type="button"
+          class="botao botao--perigo"
+          (click)="removerBinding()"
+          [disabled]="alterandoBinding()"
+        >
+          Remover binding
+        </button>
+      </div>
+      <div class="mensagens acoes--rodape" aria-live="polite">
+        @if (mensagemBinding(); as m) {
+          <p class="ok-msg">{{ m }}</p>
+        }
+        @if (erroBinding(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-topologia">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-topologia">Topologia do vhost lab</h2>
+        <button type="button" class="botao botao--mini" (click)="carregar()" [disabled]="lendo()">
+          {{ lendo() ? 'Lendo…' : 'Atualizar topologia' }}
+        </button>
+      </div>
+
+      <div class="mensagens" aria-live="polite">
+        @if (erroTopologia(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      @if (topologia()) {
+        <div class="exchanges">
+          @for (e of exchanges(); track e.nome) {
+            <article class="exchange" [attr.aria-labelledby]="'ex-' + $index">
+              <h3 [id]="'ex-' + $index">
+                <code>{{ e.nome }}</code>
+                <span class="badge badge--tipo">{{ e.tipo }}</span>
+                @if (e.argumentos['alternate-exchange']) {
+                  <span class="badge">AE → {{ e.argumentos['alternate-exchange'] }}</span>
+                }
+              </h3>
+              <ul class="bindings">
+                @for (b of e.bindings; track $index) {
+                  <li>
+                    <span class="mono casa">{{ descreverBinding(b, e.tipo) }}</span>
+                    <span aria-hidden="true">→</span>
+                    <span class="sr-only">para</span>
+                    <code>{{ b.destino }}</code>
+                  </li>
+                } @empty {
+                  <li class="fraco">sem bindings</li>
+                }
+              </ul>
+            </article>
+          }
+        </div>
+
+        <h3 class="subtitulo acoes--rodape">Filas e mensagens</h3>
+        <ul class="chips">
+          @for (f of filas(); track f.nome) {
+            <li class="chip">{{ f.nome }} · {{ f.mensagens }}</li>
+          }
+        </ul>
+      } @else if (!erroTopologia()) {
+        <p class="vazio">Lendo a topologia…</p>
+      }
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-roteamento">
+    <h2 id="conceito-roteamento">Conceito</h2>
+
+    <h3>Os quatro tipos de exchange</h3>
+    <ul>
+      <li>
+        <strong>direct</strong>: routing key igual à do binding (<code>lab.direto</code>:
+        <code>sp</code>, <code>rj</code>).
+      </li>
+      <li>
+        <strong>fanout</strong>: copia para todas as filas ligadas, ignorando a routing key
+        (<code>lab.notificacoes</code>).
+      </li>
+      <li>
+        <strong>topic</strong>: padrões por palavras separadas por ponto: <code>*</code> casa
+        exatamente uma palavra, <code>#</code> casa zero ou mais (<code>*.*.sp</code>,
+        <code>pedido.#</code>).
+      </li>
+      <li>
+        <strong>headers</strong>: compara cabeçalhos, com <code>x-match=all</code> ou
+        <code>any</code> (<code>lab.cabecalhos</code>).
+      </li>
+    </ul>
+
+    <h3>Mensagem sem rota</h3>
+    <p>
+      Se nenhum binding casa, o padrão é <strong>descartar em silêncio</strong>. Duas saídas:
+      <code>mandatory=true</code> faz o broker devolver a mensagem ao publicador (<code
+        >basic.return</code
+      >
+      com <code>312 NO_ROUTE</code>), e o argumento <code>alternate-exchange</code> manda para outra
+      exchange (aqui, <code>lab.pedidos</code> → <code>lab.alternativo</code> →
+      <code>lab.nao-roteadas</code>). Com alternate exchange a mensagem é considerada roteada, então
+      não há <code>basic.return</code>.
+    </p>
+
+    <h3>Confirmação não é entrega</h3>
+    <p>
+      O <code>basic.ack</code> do publisher confirm diz que o broker assumiu a mensagem, não que
+      alguma fila a recebeu. Por isso a mensagem sem rota também é "confirmada".
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+  </aside>
+</div>

@@ -1,0 +1,37 @@
+<div class="marca">
+  <a routerLink="/" class="marca__link" (click)="navegou.emit()">
+    <span class="marca__nome">rabbitmq</span><span class="marca__lab">lab</span>
+  </a>
+  <app-status-servidor />
+</div>
+
+<div class="modulos">
+  @for (grupo of grupos; track grupo.nome) {
+    <p class="grupo" [id]="'grupo-' + $index">{{ grupo.nome }}</p>
+    <ul [attr.aria-labelledby]="'grupo-' + $index">
+      @for (modulo of grupo.modulos; track modulo.rota) {
+        <li>
+          <a
+            [routerLink]="'/' + modulo.rota"
+            routerLinkActive="ativo"
+            [routerLinkActiveOptions]="{ exact: modulo.rota === '' }"
+            class="item"
+            [attr.data-tipo]="modulo.tipo"
+            (click)="navegou.emit()"
+          >
+            <span class="item__chave">
+              <app-tipo-tag [tipo]="modulo.tipo" />
+              <span>{{ modulo.caminho }}</span>
+            </span>
+            <span class="item__titulo">{{ modulo.titulo }}</span>
+          </a>
+        </li>
+      }
+    </ul>
+  }
+</div>
+
+<p class="rodape">
+  Cada link mostra a <strong>área</strong> e o <strong>caminho</strong> no SeaweedFS que a página
+  mais usa (o bucket, a operação S3 ou a rota nativa do master e do volume).
+</p>

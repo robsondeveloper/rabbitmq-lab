@@ -1,0 +1,446 @@
+<app-pagina-cabecalho
+  tipo="sistema"
+  caminho="/api/overview · vhost lab"
+  titulo="Aprenda mensageria vendo cada método AMQP"
+>
+  <p>
+    O <strong>RabbitMQ</strong> é o broker de mensagens clássico (licença MPL 2.0, escrito em
+    Erlang): as aplicações publicam mensagens em <strong>exchanges</strong>, que as roteiam para
+    <strong>filas</strong> segundo regras (<em>bindings</em>), e os consumidores recebem as
+    mensagens e confirmam o processamento (<em>ack</em>). Quem decide para onde vai cada mensagem é
+    o servidor: "broker esperto, consumidor simples". O terminal no rodapé mostra cada método AMQP
+    (<code>basic.publish</code>, <code>basic.ack</code>…) e cada chamada à API de gerenciamento, com
+    o <code>rabbitmqadmin</code>, o <code>rabbitmqctl</code> ou o <code>curl</code>
+    equivalente.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>
+          Clique em <em>Preparar dados</em> e veja cada declaração no terminal: vhost, usuários,
+          permissões, exchanges, filas, bindings e a policy <code>lab-dlx</code>. Clique de novo:
+          todos os passos voltam como <code>já existia</code>.
+        </li>
+        <li>
+          Rode <code>docker exec -it rabbitmq-lab-rabbitmq-1 rabbitmqctl cluster_status</code> e
+          compare com o painel de nós.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> a versão, o Erlang, o armazenamento de metadados (Khepri) e os
+        três nós <code>running</code>.
+      </p>
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-servidor">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-servidor">RabbitMQ agora</h2>
+        <button
+          type="button"
+          class="botao botao--mini"
+          (click)="carregar()"
+          [disabled]="carregando()"
+        >
+          {{ carregando() ? 'Lendo…' : 'Atualizar' }}
+        </button>
+      </div>
+
+      @if (status(); as s) {
+        <dl class="metricas">
+          <div>
+            <dt>Versão</dt>
+            <dd>{{ s.versao }}</dd>
+          </div>
+          <div>
+            <dt>Erlang/OTP</dt>
+            <dd>{{ s.erlang }}</dd>
+          </div>
+          <div>
+            <dt>Cluster</dt>
+            <dd>{{ s.cluster }}</dd>
+          </div>
+          <div>
+            <dt>Metadados</dt>
+            <dd>{{ s.armazenamentoMetadados }}</dd>
+          </div>
+          <div>
+            <dt>Nós em execução</dt>
+            <dd>{{ resumoNos() }}</dd>
+          </div>
+          <div>
+            <dt>Filas</dt>
+            <dd>{{ s.totais.filas }}</dd>
+          </div>
+          <div>
+            <dt>Exchanges</dt>
+            <dd>{{ s.totais.exchanges }}</dd>
+          </div>
+          <div>
+            <dt>Conexões / canais</dt>
+            <dd>{{ s.totais.conexoes }} / {{ s.totais.canais }}</dd>
+          </div>
+          <div>
+            <dt>Consumidores</dt>
+            <dd>{{ s.totais.consumidores }}</dd>
+          </div>
+          <div>
+            <dt>Prontas (ready)</dt>
+            <dd>{{ s.totais.prontas }}</dd>
+          </div>
+          <div>
+            <dt>Sem ack (unacked)</dt>
+            <dd>{{ s.totais.naoConfirmadas }}</dd>
+          </div>
+        </dl>
+
+        <div aria-live="polite">
+          @if (s.alarmes.length) {
+            <ul class="aviso-msg lista-alarmes">
+              @for (a of s.alarmes; track a) {
+                <li>Alarme: {{ a }}</li>
+              }
+            </ul>
+          }
+        </div>
+
+        <h3 class="subtitulo">Nós do cluster</h3>
+        <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: nós do cluster">
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Nó</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Memória</th>
+                <th scope="col">Disco livre</th>
+                <th scope="col">Uptime</th>
+                <th scope="col" class="num">Processos</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (n of s.nos; track n.nome) {
+                <tr>
+                  <th scope="row">
+                    <code>{{ n.nome }}</code>
+                  </th>
+                  <td>
+                    @if (n.emExecucao) {
+                      <span class="badge badge--ok">running</span>
+                    } @else {
+                      <span class="badge badge--perigo">parado</span>
+                    }
+                  </td>
+                  <td class="mono">
+                    {{ formatarBytes(n.memoriaUsadaBytes) }} de
+                    {{ formatarBytes(n.memoriaLimiteBytes) }} ({{
+                      percentualUso(n.memoriaUsadaBytes, n.memoriaLimiteBytes)
+                    }}%)
+                    @if (n.alarmeMemoria) {
+                      <span class="badge badge--perigo">alarme de memória</span>
+                    }
+                  </td>
+                  <td class="mono">
+                    {{ formatarBytes(n.discoLivreBytes) }}
+                    @if (n.alarmeDisco) {
+                      <span class="badge badge--perigo">alarme de disco</span>
+                    }
+                  </td>
+                  <td class="mono">{{ formatarSegundos(n.uptimeSegundos) }}</td>
+                  <td class="mono num">{{ n.processosErlang }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="6" class="vazio">Nenhum nó respondeu.</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subtitulo">Filas do vhost lab</h3>
+        <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: filas do vhost lab">
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Fila</th>
+                <th scope="col">Tipo</th>
+                <th scope="col" class="num">Prontas</th>
+                <th scope="col" class="num">Sem ack</th>
+                <th scope="col" class="num">Consumidores</th>
+                <th scope="col">Nó / membros</th>
+                <th scope="col">Policy</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of s.filas; track f.nome) {
+                <tr>
+                  <th scope="row">
+                    <code>{{ f.nome }}</code>
+                  </th>
+                  <td>
+                    <span class="badge">{{ f.tipo }}</span>
+                  </td>
+                  <td class="mono num">{{ f.prontas }}</td>
+                  <td class="mono num">{{ f.naoConfirmadas }}</td>
+                  <td class="mono num">{{ f.consumidores }}</td>
+                  <td class="mono">{{ localDaFila(f.no, f.membros) }}</td>
+                  <td class="mono">{{ f.politica ?? '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="7" class="vazio">Nenhuma fila no vhost lab: use Preparar dados.</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subtitulo">Exchanges do vhost lab</h3>
+        <ul class="chips">
+          @for (e of s.exchanges; track e.nome) {
+            <li class="chip">
+              {{ e.nome }} · {{ e.tipo }}
+              @if (e.argumentos['alternate-exchange']) {
+                · AE {{ e.argumentos['alternate-exchange'] }}
+              }
+            </li>
+          } @empty {
+            <li class="fraco">Nenhuma exchange do lab ainda.</li>
+          }
+        </ul>
+
+        <h3 class="subtitulo">Conexões</h3>
+        <ul class="dependencias">
+          @for (c of s.conexoes; track c.nome) {
+            <li>
+              <strong>{{ c.usuario }}</strong>
+              <span>{{ c.cliente ?? 'cliente sem nome' }}</span>
+              <span class="fraco"
+                >{{ nomeCurtoNo(c.no) }} · {{ c.canais }}
+                {{ c.canais === 1 ? 'canal' : 'canais' }}</span
+              >
+            </li>
+          } @empty {
+            <li class="fraco">Nenhuma conexão AMQP aberta.</li>
+          }
+        </ul>
+      } @else if (!erro()) {
+        <p class="vazio">Lendo o estado do RabbitMQ…</p>
+      }
+
+      <div class="mensagens" aria-live="polite">
+        @if (erro(); as mensagem) {
+          <p class="erro-msg" role="alert">{{ mensagem }}</p>
+        }
+      </div>
+
+      <div class="acoes acoes--rodape">
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="preparar()"
+          [disabled]="ocupado()"
+        >
+          {{ ocupado() ? 'Trabalhando…' : 'Preparar dados' }}
+        </button>
+        @if (confirmandoRecriar()) {
+          <button
+            type="button"
+            class="botao botao--perigo-cheio"
+            (click)="recriar()"
+            [disabled]="ocupado()"
+          >
+            Confirmar: apagar os objetos do lab e recriar
+          </button>
+          <button
+            type="button"
+            class="botao botao--fantasma"
+            (click)="confirmandoRecriar.set(false)"
+          >
+            Cancelar
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="botao botao--perigo"
+            (click)="recriar()"
+            [disabled]="ocupado()"
+          >
+            Recriar do zero
+          </button>
+        }
+      </div>
+      @if (confirmandoRecriar()) {
+        <p class="aviso-msg">
+          Isso apaga as filas, streams, exchanges e a policy do lab (prefixos <code>lab.</code> e
+          <code>teste.</code> no vhost <code>lab</code>), com todas as mensagens. Depois tudo é
+          declarado de novo.
+        </p>
+      }
+
+      <div aria-live="polite">
+        @if (preparacao(); as p) {
+          <div class="ok-msg passos-preparacao">
+            <strong>{{ p.titulo }}: {{ p.dados.passos.length }} passos</strong>
+            @if (resumoPreparacao(); as r) {
+              <span>
+                · {{ r.CRIADO }} criados, {{ r.ATUALIZADO }} atualizados, {{ r.JA_EXISTIA }} já
+                existiam</span
+              >
+            }
+            <!-- A lista rola (max-height): tabindex deixa rolar pelo teclado -->
+            <ul tabindex="0" aria-label="Passos da preparação">
+              @for (passo of p.dados.passos; track $index) {
+                <li>
+                  <span
+                    class="badge"
+                    [class.badge--ok]="passo.situacao === 'CRIADO'"
+                    [class.badge--alerta]="passo.situacao === 'ATUALIZADO'"
+                    >{{ rotuloSituacao[passo.situacao] }}</span
+                  >
+                  {{ passo.descricao }}
+                </li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-credenciais">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-credenciais">Endereços e credenciais</h2>
+        <span class="painel__nota">APENAS PARA ESTUDO: senhas fixas no repositório</span>
+      </div>
+      @if (credenciais(); as c) {
+        <h3 class="subtitulo">Endereços</h3>
+        <ul class="enderecos">
+          @for (e of c.enderecos; track e.url) {
+            <li>
+              <span>{{ e.nome }}</span>
+              @if (e.url.startsWith('http')) {
+                <a [href]="e.url" target="_blank" rel="noopener"
+                  ><code>{{ e.url }}</code></a
+                >
+              } @else {
+                <code>{{ e.url }}</code>
+              }
+            </li>
+          }
+        </ul>
+        <p>{{ c.observacao }}</p>
+
+        <h3 class="subtitulo">Usuários e permissões (vhost lab)</h3>
+        <div
+          class="rolagem-x"
+          tabindex="0"
+          role="region"
+          aria-label="Tabela: usuários e permissões"
+        >
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Usuário</th>
+                <th scope="col">Senha</th>
+                <th scope="col">Papel</th>
+                <th scope="col">configure</th>
+                <th scope="col">write</th>
+                <th scope="col">read</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (u of c.usuarios; track u.nome) {
+                <tr>
+                  <th scope="row">
+                    <code>{{ u.nome }}</code>
+                  </th>
+                  <td class="mono">{{ u.senha }}</td>
+                  <td>{{ u.papel }}</td>
+                  <td class="mono quebra">{{ u.configure || '(nada)' }}</td>
+                  <td class="mono quebra">{{ u.write || '(nada)' }}</td>
+                  <td class="mono quebra">{{ u.read || '(nada)' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subtitulo">Na linha de comando</h3>
+        <div class="comandos">
+          <app-botao-copiar [texto]="c.comandos.join('\n')" rotulo="Copiar os comandos" />
+          <pre
+            class="bloco-codigo"
+            tabindex="0"
+            role="region"
+            aria-label="Comandos de linha de comando"
+            >{{ c.comandos.join('\n') }}</pre>
+        </div>
+      } @else {
+        <p class="vazio">Lendo endereços…</p>
+      }
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-roteiro">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-roteiro">Roteiro sugerido</h2>
+        <span class="painel__nota">Da fila simples ao cluster com Raft.</span>
+      </div>
+      <ol class="roteiro">
+        @for (modulo of modulos; track modulo.rota) {
+          <li [attr.data-tipo]="modulo.tipo">
+            <a [routerLink]="'/' + modulo.rota">
+              <span class="roteiro__topo">
+                <app-tipo-tag [tipo]="modulo.tipo" />
+                <code>{{ modulo.caminho }}</code>
+              </span>
+              <strong>{{ modulo.titulo }}</strong>
+              <span class="roteiro__texto">{{ modulo.aprende }}</span>
+            </a>
+          </li>
+        }
+      </ol>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-inicio">
+    <h2 id="conceito-inicio">Conceito</h2>
+
+    <h3>Exchange → binding → fila</h3>
+    <p>
+      O produtor nunca publica direto numa fila: ele publica numa <strong>exchange</strong> com uma
+      <em>routing key</em>. Os <strong>bindings</strong> dizem para quais filas a exchange copia a
+      mensagem. Os consumidores leem das <strong>filas</strong> e confirmam com
+      <code>basic.ack</code>; só então a mensagem sai da fila.
+    </p>
+
+    <h3>Vhost, usuário e permissões</h3>
+    <p>
+      O <strong>vhost</strong> <code>lab</code> é um espaço isolado (filas e exchanges de outro
+      vhost não se enxergam). Cada usuário recebe três expressões regulares por vhost:
+      <code>configure</code> (declarar/apagar), <code>write</code> (publicar) e
+      <code>read</code> (consumir). O <code>lab_leitor</code> só tem <code>read</code>.
+    </p>
+
+    <h3>Cluster e Khepri</h3>
+    <p>
+      Os três nós (<code>rabbit@rabbitmq-1..3</code>) compartilham os <em>metadados</em> (vhosts,
+      usuários, filas, bindings). Desde a 4.2 eles ficam no <strong>Khepri</strong>, um banco
+      replicado por <strong>Raft</strong>. As <em>mensagens</em> de uma fila clássica, porém, vivem
+      num nó só: no 4.x o espelhamento clássico foi removido, e a replicação de mensagens é feita
+      por <em>quorum queues</em> e <em>streams</em>.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Senhas fixas (<code>lab_admin_senha</code>…) e o cookie Erlang estão no repositório, e AMQP e
+      a interface de gerenciamento rodam sem TLS (as portas só escutam em <code>127.0.0.1</code>).
+      Em produção: cookie como segredo de cluster, credenciais vindas de um cofre (o OpenBao tem a
+      engine <code>rabbitmq</code>) e um usuário por aplicação com permissões por regex.
+    </div>
+  </aside>
+</div>

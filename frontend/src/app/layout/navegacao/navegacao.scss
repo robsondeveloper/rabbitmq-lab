@@ -1,0 +1,116 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 12px 18px 14px;
+  background: var(--superficie);
+  border-right: 1px solid var(--linha);
+}
+
+.marca {
+  display: grid;
+  gap: 10px;
+  padding: 2px 6px 14px;
+  border-bottom: 1px solid var(--linha);
+  margin-bottom: 6px;
+  justify-items: start;
+}
+
+.marca__link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.marca__nome {
+  font-family: var(--fonte-display);
+  font-weight: 800;
+  font-size: 1.55rem;
+  letter-spacing: -0.04em;
+}
+
+.marca__lab {
+  font-family: var(--fonte-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--marca);
+  color: var(--tinta);
+  transform: translateY(-3px);
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.grupo {
+  margin: 14px 8px 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--tinta-3);
+}
+
+.item {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px 7px 10px;
+  border-radius: var(--raio);
+  border-left: 3px solid transparent;
+  text-decoration: none;
+  transition: background 0.12s;
+
+  &:hover {
+    background: var(--superficie-2);
+  }
+
+  &.ativo {
+    border-left-color: var(--cor-tipo);
+    background: color-mix(in srgb, var(--cor-tipo) 8%, white);
+
+    .item__titulo {
+      color: var(--tinta);
+      font-weight: 650;
+    }
+  }
+}
+
+.item__chave {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--fonte-mono);
+  font-size: 0.74rem;
+  color: var(--tinta-2);
+  min-width: 0;
+
+  > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.item__titulo {
+  font-size: 0.9rem;
+  color: var(--tinta-2);
+  padding-left: 2px;
+}
+
+.rodape {
+  margin-top: auto;
+  padding: 14px 8px 0;
+  font-size: 0.76rem;
+  color: var(--tinta-3);
+
+  code {
+    font-size: 0.95em;
+  }
+}

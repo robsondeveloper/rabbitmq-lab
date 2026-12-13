@@ -1,0 +1,308 @@
+<app-pagina-cabecalho tipo="api" caminho="/api/* · publicar/obter" titulo="Console">
+  <p>
+    Qualquer chamada à <strong>API de gerenciamento</strong> do RabbitMQ (verbo e caminho livres sob
+    <code>/api/</code>, como <code>lab_admin</code>) e uma operação <strong>AMQP</strong> básica
+    (publicar ou obter) como <code>lab_app</code> ou <code>lab_leitor</code>. Erros do RabbitMQ
+    voltam como resposta, com o status; o que derrubaria o lab é bloqueado pelo backend antes de
+    sair, com <code>403</code>, o motivo e a alternativa.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li><code>GET /api/queues/lab</code>.</li>
+        <li>
+          <code>GET /api/bindings/lab</code>: repare nos bindings com <code>"source": ""</code>.
+        </li>
+        <li>Tente <code>DELETE /api/vhosts/%2F</code> e leia o motivo do bloqueio.</li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> a interface de gerenciamento (<a
+          href="http://localhost:21672"
+          target="_blank"
+          rel="noopener"
+          ><code>localhost:21672</code></a
+        >) é cliente desta mesma API. Na aba AMQP, publique como <code>lab_leitor</code>: o broker
+        responde <code>403 ACCESS_REFUSED</code> e fecha o canal.
+      </p>
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-console">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-console">Requisição</h2>
+        <div class="acoes" role="group" aria-label="Tipo de requisição">
+          <button
+            type="button"
+            class="botao botao--mini"
+            [class.botao--tipo]="aba() === 'HTTP'"
+            [attr.aria-pressed]="aba() === 'HTTP'"
+            (click)="aba.set('HTTP')"
+          >
+            HTTP (gerenciamento)
+          </button>
+          <button
+            type="button"
+            class="botao botao--mini"
+            [class.botao--tipo]="aba() === 'AMQP'"
+            [attr.aria-pressed]="aba() === 'AMQP'"
+            (click)="aba.set('AMQP')"
+          >
+            AMQP (publicar/obter)
+          </button>
+        </div>
+      </div>
+
+      @if (aba() === 'HTTP') {
+        <div class="acoes" role="group" aria-label="Exemplos HTTP">
+          @for (e of exemplosHttp; track e.rotulo) {
+            <button type="button" class="botao botao--mini" (click)="usarExemploHttp(e)">
+              {{ e.rotulo }}
+            </button>
+          }
+        </div>
+        <div class="formulario acoes--rodape">
+          <label class="campo">
+            <span>Método</span>
+            <select (change)="metodo.set($any(valorDe($event)))">
+              @for (m of metodos; track m) {
+                <option [value]="m" [selected]="metodo() === m">{{ m }}</option>
+              }
+            </select>
+          </label>
+          <label class="campo campo--largo">
+            <span>Caminho</span>
+            <input
+              type="text"
+              class="mono"
+              spellcheck="false"
+              [value]="caminho()"
+              [attr.aria-invalid]="erroCaminho() ? 'true' : null"
+              aria-describedby="erro-caminho"
+              (input)="caminho.set(valorDe($event))"
+              (keydown.enter)="enviarHttp()"
+            />
+          </label>
+        </div>
+        <p class="erro-campo" id="erro-caminho" aria-live="polite">{{ erroCaminho() ?? '' }}</p>
+        <label class="campo acoes--rodape">
+          <span>Corpo JSON (opcional)</span>
+          <textarea
+            class="textarea-mono"
+            rows="4"
+            spellcheck="false"
+            [value]="corpo()"
+            (input)="corpo.set(valorDe($event))"
+          ></textarea>
+        </label>
+        <div class="acoes acoes--rodape">
+          <button
+            type="button"
+            class="botao botao--primario"
+            (click)="enviarHttp()"
+            [disabled]="ocupado() || !!erroCaminho()"
+          >
+            Enviar
+          </button>
+        </div>
+      } @else {
+        <div class="acoes" role="group" aria-label="Exemplos AMQP">
+          @for (e of exemplosAmqp; track e.rotulo) {
+            <button type="button" class="botao botao--mini" (click)="usarExemploAmqp(e)">
+              {{ e.rotulo }}
+            </button>
+          }
+        </div>
+        <div class="formulario acoes--rodape">
+          <label class="campo">
+            <span>Operação</span>
+            <select (change)="operacao.set($any(valorDe($event)))">
+              <option value="PUBLICAR" [selected]="operacao() === 'PUBLICAR'">
+                PUBLICAR (basic.publish)
+              </option>
+              <option value="OBTER" [selected]="operacao() === 'OBTER'">OBTER (basic.get)</option>
+            </select>
+          </label>
+          <label class="campo">
+            <span>Usuário</span>
+            <select (change)="usuario.set($any(valorDe($event)))">
+              @for (u of usuarios; track u) {
+                <option [value]="u" [selected]="usuario() === u">{{ u }}</option>
+              }
+            </select>
+          </label>
+          @if (operacao() === 'PUBLICAR') {
+            <label class="campo">
+              <span>Exchange</span>
+              <input
+                type="text"
+                class="mono"
+                spellcheck="false"
+                [value]="exchange()"
+                (input)="exchange.set(valorDe($event))"
+              />
+            </label>
+            <label class="campo campo--largo">
+              <span>Routing key</span>
+              <input
+                type="text"
+                class="mono"
+                spellcheck="false"
+                [value]="routingKey()"
+                (input)="routingKey.set(valorDe($event))"
+              />
+            </label>
+          } @else {
+            <label class="campo campo--largo">
+              <span>Fila</span>
+              <input
+                type="text"
+                class="mono"
+                spellcheck="false"
+                [value]="fila()"
+                (input)="fila.set(valorDe($event))"
+                (keydown.enter)="executarAmqp()"
+              />
+            </label>
+          }
+        </div>
+        @if (operacao() === 'PUBLICAR') {
+          <label class="campo acoes--rodape">
+            <span>Corpo</span>
+            <textarea
+              class="textarea-mono"
+              rows="3"
+              spellcheck="false"
+              [value]="corpoAmqp()"
+              (input)="corpoAmqp.set(valorDe($event))"
+            ></textarea>
+          </label>
+        }
+        <div class="acoes acoes--rodape">
+          <button
+            type="button"
+            class="botao botao--primario"
+            (click)="executarAmqp()"
+            [disabled]="ocupado()"
+          >
+            Executar
+          </button>
+        </div>
+      }
+
+      <div class="mensagens acoes--rodape" aria-live="polite">
+        @if (erro(); as mensagem) {
+          <p class="erro-msg" role="alert">
+            <span>
+              @if (bloqueado()) {
+                <strong>Bloqueado pelo lab (403):</strong>
+              }
+              {{ mensagem }}
+            </span>
+          </p>
+        }
+      </div>
+
+      <div aria-live="polite">
+        @if (resultado(); as r) {
+          <div class="resultado">
+            <span class="resultado__rotulo">
+              <span class="status-http" [attr.data-faixa]="faixaStatus(r.resposta.status)">{{
+                r.resposta.status
+              }}</span>
+              {{ r.origem }}
+              @if (r.resposta.tipoConteudo) {
+                · {{ r.resposta.tipoConteudo }}
+              }
+            </span>
+            @if (r.resposta.resposta) {
+              <pre class="bloco-codigo" tabindex="0" role="region" aria-label="Corpo da resposta">{{
+                respostaFormatada()
+              }}</pre>
+            } @else {
+              <p class="fraco">sem corpo</p>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-console">
+    <h2 id="conceito-console">Conceito</h2>
+
+    <h3>A API de gerenciamento</h3>
+    <p>
+      O plugin <code>rabbitmq_management</code> expõe uma API HTTP (porta 15672, publicada no host
+      em 21672) com tudo que a interface web mostra e faz: filas, exchanges, bindings, conexões,
+      usuários, permissões, policies. O vhost padrão <code>/</code> vai no caminho codificado como
+      <code>%2F</code>.
+    </p>
+
+    <h3>Permissões no AMQP</h3>
+    <p>
+      Cada operação AMQP é checada contra as regex do usuário no vhost: publicar exige
+      <code>write</code> na exchange, consumir exige <code>read</code> na fila. Negado, o broker
+      fecha o canal com <code>403 ACCESS_REFUSED</code>. O <code>lab_leitor</code> só tem
+      <code>read</code> em <code>lab.*</code>.
+    </p>
+
+    <h3>O que é bloqueado</h3>
+    <div
+      class="rolagem-x"
+      tabindex="0"
+      role="region"
+      aria-label="Tabela: lista de bloqueio do console"
+    >
+      <table class="tabela tabela--compacta">
+        <thead>
+          <tr>
+            <th scope="col">Bloqueado</th>
+            <th scope="col">Por quê</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>DELETE /api/vhosts/%2F</code></td>
+            <td>O vhost padrão é onde o <code>lab_admin</code> e a interface web começam.</td>
+          </tr>
+          <tr>
+            <td>Excluir <code>lab_admin</code>, <code>lab_app</code>, <code>lab_leitor</code></td>
+            <td>O backend e as telas dependem deles.</td>
+          </tr>
+          <tr>
+            <td>Alterar <code>lab_admin</code> e suas permissões</td>
+            <td>Perderíamos o acesso de administração.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>PUT</code>/<code>DELETE</code> em <code>/api/policies</code> e
+              <code>/api/operator-policies</code> fora do vhost <code>lab</code>
+            </td>
+            <td>Afetaria filas que não são do lab.</td>
+          </tr>
+          <tr>
+            <td><code>DELETE /api/nodes/...</code>, <code>POST /api/definitions</code></td>
+            <td>Derrubaria o cluster ou trocaria todas as definições.</td>
+          </tr>
+          <tr>
+            <td>AMQP fora de <code>lab.*</code>/<code>teste.*</code></td>
+            <td>O console AMQP só fala com o vhost <code>lab</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Os bloqueios estão no backend do lab, não no RabbitMQ: quem tem a senha do
+      <code>lab_admin</code> e alcança a porta 21672 faz tudo isso direto. Em produção, a API de
+      gerenciamento fica na rede interna, com TLS, e cada pessoa tem seu usuário com tags mínimas
+      (<code>monitoring</code>, <code>management</code>).
+    </div>
+  </aside>
+</div>

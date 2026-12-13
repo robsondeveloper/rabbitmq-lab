@@ -1,0 +1,73 @@
+.pequeno {
+  font-size: 0.82rem;
+  color: var(--tinta-3);
+  margin-top: 8px;
+}
+
+.tabela--compacta {
+  font-size: 0.82rem;
+}
+
+.veredito-quorum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--raio);
+  border-left: 4px solid var(--ok);
+  background: var(--ok-fundo);
+
+  &[data-situacao='degradado'] {
+    border-left-color: var(--alerta);
+    background: var(--alerta-fundo);
+  }
+
+  &[data-situacao='sem-quorum'] {
+    border-left-color: var(--perigo);
+    background: var(--perigo-fundo);
+  }
+}
+
+.metricas {
+  margin-bottom: 12px;
+}
+
+.comandos {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+}
+
+.cenarios {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cenario {
+  padding: 10px 12px;
+  border-radius: var(--raio);
+  border-left: 4px solid var(--alerta);
+  background: var(--alerta-fundo);
+
+  &[data-situacao='sem-quorum'] {
+    border-left-color: var(--perigo);
+    background: var(--perigo-fundo);
+  }
+
+  p {
+    margin: 4px 0 0;
+    font-size: 0.88rem;
+  }
+}

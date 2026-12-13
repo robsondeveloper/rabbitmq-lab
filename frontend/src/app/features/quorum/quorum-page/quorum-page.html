@@ -1,0 +1,324 @@
+<app-pagina-cabecalho tipo="quorum" caminho="lab.pedidos.quorum" titulo="Quorum queues e cluster">
+  <p>
+    A fila de pedidos <code>lab.pedidos.quorum</code> é uma <strong>quorum queue</strong>: tem uma
+    réplica em cada um dos três nós, um <strong>líder</strong> que recebe as operações e dois
+    seguidores. Cada publicação só é confirmada depois que a <strong>maioria</strong> (2 de 3) a
+    gravou, então a fila sobrevive à queda de um nó, mas não de dois.
+  </p>
+</app-pagina-cabecalho>
+
+<div class="grade-pagina">
+  <div class="lab">
+    <div class="callout">
+      <strong>Experimente</strong>
+      <ol>
+        <li>Publique 100 pedidos em <code>lab.pedidos.quorum</code>.</li>
+        <li>Veja qual nó é o líder e rode <code>docker compose stop &lt;nó líder&gt;</code>.</li>
+        <li>Continue publicando e consumindo: um seguidor vira líder e a fila segue.</li>
+        <li>
+          Pare um segundo nó e tente publicar (sem quórum, a publicação falha). Depois volte os nós
+          com <code>docker compose start</code> e acompanhe a réplica alcançar as outras.
+        </li>
+      </ol>
+      <p class="observe">
+        <strong>Observe:</strong> com <strong>2 de 3</strong> nós a fila continua; com
+        <strong>1 de 3</strong> ela para (sem quórum).
+      </p>
+    </div>
+
+    <div class="mensagens" aria-live="polite">
+      @if (erro(); as mensagem) {
+        <p class="erro-msg" role="alert">{{ mensagem }}</p>
+      }
+    </div>
+
+    <section class="painel" aria-labelledby="titulo-estado">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-estado">1. Estado da fila e do cluster</h2>
+        <div class="acoes">
+          <label class="campo-check">
+            <input
+              type="checkbox"
+              [checked]="automatico()"
+              (change)="automatico.set(marcadoDe($event))"
+            />
+            Atualizar a cada {{ intervaloSegundos }} s
+          </label>
+          <button type="button" class="botao botao--mini" (click)="atualizar(false)">
+            Atualizar estado
+          </button>
+        </div>
+      </div>
+
+      @if (erroEstado(); as mensagem) {
+        <p class="aviso-msg" role="status">Não foi possível ler o estado: {{ mensagem }}</p>
+      }
+
+      @if (estado(); as e) {
+        <div aria-live="polite">
+          <p class="veredito-quorum" [attr.data-situacao]="situacao()">
+            @switch (situacao()) {
+              @case ('saudavel') {
+                <span class="badge badge--ok">com quórum</span>
+              }
+              @case ('degradado') {
+                <span class="badge badge--alerta">com quórum (degradado)</span>
+              }
+              @case ('sem-quorum') {
+                <span class="badge badge--perigo">sem quórum</span>
+              }
+            }
+            <strong>{{ resumo() }}</strong>
+          </p>
+          <dl class="metricas">
+            <div>
+              <dt>Líder</dt>
+              <dd>{{ e.lider ? servicoDoNo(e.lider) : 'nenhum' }}</dd>
+            </div>
+            <div>
+              <dt>Réplicas online</dt>
+              <dd>{{ online() }} de {{ total() }}</dd>
+            </div>
+            <div>
+              <dt>temQuorum</dt>
+              <dd>{{ e.temQuorum ? 'sim' : 'não' }}</dd>
+            </div>
+            <div>
+              <dt>Mensagens</dt>
+              <dd>{{ e.mensagens }}</dd>
+            </div>
+            <div>
+              <dt>Estado</dt>
+              <dd>{{ e.estado ?? '—' }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: nós e réplicas">
+          <table class="tabela tabela--compacta">
+            <thead>
+              <tr>
+                <th scope="col">Nó</th>
+                <th scope="col">Nó em execução</th>
+                <th scope="col">Réplica</th>
+                <th scope="col">Papel</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (n of e.nos; track n.nome) {
+                <tr>
+                  <td class="mono">{{ n.nome }}</td>
+                  <td>
+                    @if (n.emExecucao) {
+                      <span class="badge badge--ok">em execução</span>
+                    } @else {
+                      <span class="badge badge--perigo">parado</span>
+                    }
+                  </td>
+                  @for (m of e.membros; track m.no) {
+                    @if (m.no === n.nome) {
+                      <td>
+                        @if (m.online) {
+                          <span class="badge badge--ok">online</span>
+                        } @else {
+                          <span class="badge badge--perigo">offline</span>
+                        }
+                      </td>
+                      <td>
+                        @if (m.lider) {
+                          <span class="badge badge--tipo">líder</span>
+                        } @else {
+                          seguidor
+                        }
+                      </td>
+                    }
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else if (!erroEstado()) {
+        <p class="fraco">Lendo o estado…</p>
+      }
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-operar">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-operar">2. Publicar e consumir pedidos</h2>
+      </div>
+      <div class="formulario">
+        <label class="campo campo--curto">
+          <span>Pedidos a publicar</span>
+          <input
+            type="number"
+            min="1"
+            max="500"
+            [value]="quantidadePublicar()"
+            (input)="quantidadePublicar.set(numeroDe($event, 100))"
+          />
+        </label>
+        <button
+          type="button"
+          class="botao botao--primario"
+          (click)="publicar()"
+          [disabled]="ocupado()"
+        >
+          Publicar pedidos
+        </button>
+        <label class="campo campo--curto">
+          <span>Pedidos a consumir</span>
+          <input
+            type="number"
+            min="1"
+            max="500"
+            [value]="quantidadeConsumir()"
+            (input)="quantidadeConsumir.set(numeroDe($event, 10))"
+          />
+        </label>
+        <button type="button" class="botao" (click)="consumir()" [disabled]="ocupado()">
+          Consumir pedidos
+        </button>
+      </div>
+      @if (ocupado()) {
+        <p class="pequeno" role="status">
+          Aguardando o broker (sem quórum, a espera dura até 5 s)…
+        </p>
+      }
+
+      <div aria-live="polite">
+        @if (publicacao(); as p) {
+          <div class="resultado">
+            <span class="resultado__rotulo">Publicação</span>
+            <p>
+              {{ p.publicadas }} publicados, <strong>{{ p.confirmadas }} confirmados</strong> pelo
+              broker, {{ p.nacks }} nack(s).
+            </p>
+          </div>
+        }
+        @if (consumo(); as c) {
+          <div class="resultado">
+            <span class="resultado__rotulo">Consumo</span>
+            <p>{{ c.obtidas }} obtidos; restam {{ c.restantes ?? '—' }} na fila.</p>
+            @if (c.corpos.length) {
+              <ul class="chips">
+                @for (corpo of c.corpos.slice(0, 20); track $index) {
+                  <li class="chip">{{ corpo }}</li>
+                }
+                @if (c.corpos.length > 20) {
+                  <li class="fraco">+{{ c.corpos.length - 20 }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="painel" aria-labelledby="titulo-queda">
+      <div class="painel__topo">
+        <h2 class="painel__titulo" id="titulo-queda">3. Derrubar e voltar nós</h2>
+        <span class="painel__nota">no terminal, na pasta do rabbitmq-lab</span>
+      </div>
+      <ol class="comandos">
+        <li>
+          <span>Parar o líder atual:</span>
+          <code class="valor-secreto">{{ comandoParar() }}</code>
+          <app-botao-copiar [texto]="comandoParar()" rotulo="Copiar comando para parar o líder" />
+        </li>
+        <li>
+          <span>Voltar o nó:</span>
+          <code class="valor-secreto">{{ comandoSubir() }}</code>
+          <app-botao-copiar [texto]="comandoSubir()" rotulo="Copiar comando para voltar o nó" />
+        </li>
+        <li>
+          <span>Estado Raft de cada membro:</span>
+          <code class="valor-secreto">{{ comandoStatus() }}</code>
+          <app-botao-copiar [texto]="comandoStatus()" rotulo="Copiar comando quorum_status" />
+        </li>
+      </ol>
+      <div class="cenarios">
+        <div class="cenario" data-situacao="degradado">
+          <strong>2 de 3 nós</strong>
+          <p>
+            Ainda há maioria: um seguidor é eleito líder em segundos e a fila continua aceitando
+            publicações e entregas.
+          </p>
+        </div>
+        <div class="cenario" data-situacao="sem-quorum">
+          <strong>1 de 3 nós</strong>
+          <p>
+            Sem maioria não há líder: a publicação não é confirmada (erro 503 em até 5 s) e o
+            consumo para. Nada se perde: volta quando um nó retorna.
+          </p>
+        </div>
+      </div>
+      <p class="pequeno">
+        Se você parar o <code>rabbitmq-1</code>, o backend (que conecta nele) também perde a conexão
+        até ele voltar: prefira parar o 2 ou o 3 para observar a eleição.
+      </p>
+    </section>
+  </div>
+
+  <aside class="conceito" aria-labelledby="conceito-quorum">
+    <h2 id="conceito-quorum">Conceito</h2>
+
+    <h3>Classic × quorum × stream</h3>
+    <div class="rolagem-x" tabindex="0" role="region" aria-label="Tabela: tipos de fila">
+      <table class="tabela tabela--compacta">
+        <thead>
+          <tr>
+            <th scope="col">Tipo</th>
+            <th scope="col">Replicação</th>
+            <th scope="col">Leitura</th>
+            <th scope="col">Quando usar</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">classic</th>
+            <td>Nenhuma no 4.x (mirroring removido)</td>
+            <td>Consumir apaga</td>
+            <td>Dados temporários, filas exclusivas, máximo desempenho num nó</td>
+          </tr>
+          <tr>
+            <th scope="row">quorum</th>
+            <td>Raft, maioria confirma</td>
+            <td>Consumir apaga</td>
+            <td>Trabalho que não pode se perder; delivery-limit e poison messages</td>
+          </tr>
+          <tr>
+            <th scope="row">stream</th>
+            <td>Raft-like (Osiris), log replicado</td>
+            <td>Ler não apaga (offset)</td>
+            <td>Histórico, replay, muitos consumidores lendo o mesmo dado</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Raft, o mesmo do OpenBao</h3>
+    <p>
+      A quorum queue usa o <strong>Raft</strong> (pela biblioteca <code>ra</code>): um líder eleito
+      por mandato (<em>term</em>), um log replicado e a regra de que uma entrada só vale
+      (<em>commit</em>) quando a maioria a gravou. É o mesmo algoritmo do armazenamento integrado do
+      OpenBao: lá, com 3 nós, o cofre continua com 2 e fica sem líder com 1. A conta é sempre a
+      mesma: tolera <code>(n − 1) / 2</code> falhas, por isso clusters têm número ímpar de nós.
+    </p>
+
+    <h3>O que acontece na volta</h3>
+    <p>
+      O nó que volta reencontra o líder, recebe as entradas do log que perdeu e só então conta de
+      novo para a maioria. O <code>quorum_status</code> mostra o índice de cada membro alcançando o
+      do líder.
+    </p>
+
+    <app-tabela-endpoints [endpoints]="endpoints" />
+
+    <div class="callout callout--cuidado">
+      <strong>Cuidado</strong>
+      Quorum queues gastam mais disco e memória (cada mensagem gravada em 3 nós) e não suportam tudo
+      das clássicas (filas exclusivas, por exemplo). Não use para dados descartáveis.
+    </div>
+  </aside>
+</div>

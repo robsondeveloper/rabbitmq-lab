@@ -1,0 +1,72 @@
+// Tokens do RabbitMQ Lab.
+// Paleta "toca": fundo de papel cor de areia, tinta marrom-terra e marca laranja-cenoura (só sobre fundo escuro),
+// lembrando a toca onde as mensagens esperam até alguém buscá-las. Inspirada no laranja da tecnologia, sem usar
+// logotipo nem marca. Cada área do lab (sistema, filas, exchanges, request/reply, confiabilidade, DLX, quorum,
+// streams, fluxo, métricas e API) tem uma "cor de tipo" usada de forma consistente: navegação, cabeçalhos, etiquetas
+// e destaques. Todas têm contraste ≥ 4,5:1 sobre branco, sobre o fundo, sobre --superficie-2 e sobre o próprio tom
+// claro (color-mix até 18% com branco) que tags, badges e chips usam (WCAG AA), conferido por script (README, Frontend).
+:root {
+  --bg: #f7f1eb;
+  --superficie: #ffffff;
+  --superficie-2: #efe3d8;
+  --tinta: #26180f;
+  --tinta-2: #463529;
+  --tinta-3: #5c4a3e;
+  --linha: #e2d3c6;
+  --linha-forte: #b29c8a;
+
+  --ok: #05603b;
+  --ok-fundo: #e2f3e9;
+  --perigo: #b42318;
+  --perigo-fundo: #fdebe9;
+  --alerta: #8a4b00;
+  --alerta-fundo: #fff2d9;
+
+  // Cor da marca (laranja-cenoura): usada só sobre fundo escuro.
+  --marca: #ff8a3d;
+
+  --t-sistema: #594538;
+  --t-fila: #a03a00;
+  --t-exchange: #7a3a9a;
+  --t-rpc: #1c5c9c;
+  --t-confiabilidade: #2b671d;
+  --t-dlx: #ad2238;
+  --t-quorum: #0b6370;
+  --t-stream: #4a45b0;
+  --t-fluxo: #865000;
+  --t-metricas: #982966;
+  --t-api: #3d535e;
+  --cor-tipo: var(--t-sistema);
+
+  --term-fundo: #1c1410;
+  --term-fundo-2: #261b15;
+  --term-linha: #44332a;
+  --term-tinta: #f1e7df;
+  --term-fraca: #b3a194;
+  --term-prompt: #ff8a3d;
+  --term-amqp: #ffab6e;
+  --term-stream: #c7b2ff;
+  --term-gerenciamento: #8fc8ff;
+  --term-prometheus: #f7d26a;
+  --term-ok: #63d996;
+  --term-media: #f5b74f;
+  --term-lenta: #ff8a94;
+
+  --fonte-display: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
+  --fonte-texto: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  --fonte-mono:
+    'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --raio: 6px;
+  --raio-grande: 10px;
+  --sombra: 0 1px 2px rgb(38 24 15 / 6%), 0 4px 14px rgb(38 24 15 / 5%);
+  --largura-nav: 276px;
+}
+
+$tipos: sistema, fila, exchange, rpc, confiabilidade, dlx, quorum, stream, fluxo, metricas, api;
+
+@each $tipo in $tipos {
+  [data-tipo='#{$tipo}'] {
+    --cor-tipo: var(--t-#{$tipo});
+  }
+}
