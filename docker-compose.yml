@@ -1,0 +1,171 @@
+# ---------------------------------------------------------------------------
+# RabbitMQ Lab — sobe tudo com:  docker compose up -d --build
+#
+# Portas (todas fora do padrão para não conflitar com outros containers):
+#   Frontend     25000  (padrão seria 80/4200)  → interface de estudo (Angular + nginx)
+#   Backend      28880  (padrão seria 8080)     → API didática (Quarkus), Swagger em /q/swagger-ui
+#   AMQP         35672  (padrão seria 5672)     → AMQP 0-9-1 do nó 1 (clientes, amqp-client do Java)
+#   Management   21672  (padrão seria 15672)    → interface web e API HTTP de gerenciamento do nó 1
+#   Stream       25552  (padrão seria 5552)     → protocolo stream do nó 1
+# Os nós 2 e 3 e as métricas Prometheus (15692) ficam só na rede interna do compose.
+# As portas são publicadas apenas em 127.0.0.1 (só esta máquina acessa).
+# ---------------------------------------------------------------------------
+name: rabbitmq-lab
+
+# Configuração comum aos três nós do cluster (âncora YAML)
+x-rabbitmq-no: &rabbitmq-no
+  image: rabbitmq:4.4.1-management-alpine
+  # O cookie Erlang autentica os nós entre si (e as CLIs rabbitmqctl/rabbitmq-queues): tem de ser IGUAL nos
+  # três, com dono rabbitmq e permissão 400. Montar o arquivo direto em /var/lib/rabbitmq falha por permissão
+  # (bind mount do macOS), então ele é montado em /config e copiado antes do entrypoint oficial.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - >-
+      cp /config/erlang.cookie /var/lib/rabbitmq/.erlang.cookie &&
+      chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie &&
+      chmod 400 /var/lib/rabbitmq/.erlang.cookie &&
+      exec docker-entrypoint.sh rabbitmq-server
+  environment:
+    TZ: America/Cuiaba
+  volumes:
+    - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro
+    - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    - ./rabbitmq/erlang.cookie:/config/erlang.cookie:ro
+  # Limite de memória do container: o vm_memory_high_watermark (0.6) é calculado sobre ele
+  mem_limit: 768m
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+    interval: 10s
+    timeout: 10s
+    retries: 30
+    start_period: 20s
+  restart: unless-stopped
+
+services:
+  # -------------------------------------------------------------------------
+  # Cluster de três nós. "hostname" fixo: o nome do nó Erlang é rabbit@<hostname>; sem ele, cada recriação
+  # do container viraria um nó novo e o cluster quebraria. Só o nó 1 publica portas no host.
+  # -------------------------------------------------------------------------
+  rabbitmq-1:
+    <<: *rabbitmq-no
+    container_name: rabbitmq-lab-rabbitmq-1
+    hostname: rabbitmq-1
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/erlang.cookie:/config/erlang.cookie:ro
+      - rabbitmq-1-dados:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:35672:5672"
+      - "127.0.0.1:21672:15672"
+      - "127.0.0.1:25552:5552"
+    healthcheck:
+      # Além do ping, confere que AMQP, management e stream aceitam conexões
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping && rabbitmq-diagnostics -q check_port_connectivity"]
+      interval: 10s
+      timeout: 15s
+      retries: 30
+      start_period: 20s
+
+  rabbitmq-2:
+    <<: *rabbitmq-no
+    container_name: rabbitmq-lab-rabbitmq-2
+    hostname: rabbitmq-2
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/erlang.cookie:/config/erlang.cookie:ro
+      - rabbitmq-2-dados:/var/lib/rabbitmq
+
+  rabbitmq-3:
+    <<: *rabbitmq-no
+    container_name: rabbitmq-lab-rabbitmq-3
+    hostname: rabbitmq-3
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/erlang.cookie:/config/erlang.cookie:ro
+      - rabbitmq-3-dados:/var/lib/rabbitmq
+
+  # -------------------------------------------------------------------------
+  # rabbitmqadmin v2 de versão fixa, sempre ligado para "docker exec" (repete as chamadas do terminal):
+  #   docker exec -it rabbitmq-lab-rabbitmq-cli rabbitmqadmin list queues
+  # -------------------------------------------------------------------------
+  rabbitmq-cli:
+    build: ./rabbitmq/cli
+    image: rabbitmq-lab-rabbitmq-cli:latest
+    container_name: rabbitmq-lab-rabbitmq-cli
+    environment:
+      TZ: America/Cuiaba
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "rabbitmqadmin", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Backend Quarkus: fala AMQP, protocolo stream e API HTTP com os três nós pelo nome interno
+  # -------------------------------------------------------------------------
+  backend:
+    build: ./backend
+    image: rabbitmq-lab-backend:latest
+    container_name: rabbitmq-lab-backend
+    environment:
+      RABBITMQ_HOST: rabbitmq-1,rabbitmq-2,rabbitmq-3
+      RABBITMQ_PORTA_AMQP: "5672"
+      RABBITMQ_PORTA_STREAM: "5552"
+      RABBITMQ_STREAM_ENDERECO_FIXO: "false"
+      RABBITMQ_URL_GERENCIAMENTO: http://rabbitmq-1:15672,http://rabbitmq-2:15672,http://rabbitmq-3:15672
+      RABBITMQ_URL_PROMETHEUS: http://rabbitmq-1:15692
+      JAVA_OPTS: -Xms128m -Xmx384m -Djava.util.logging.manager=org.jboss.logmanager.LogManager -Djava.awt.headless=true
+      TZ: America/Cuiaba
+    ports:
+      - "127.0.0.1:28880:28880"
+    depends_on:
+      rabbitmq-1:
+        condition: service_healthy
+      rabbitmq-2:
+        condition: service_healthy
+      rabbitmq-3:
+        condition: service_healthy
+    healthcheck:
+      # A imagem JRE não tem curl/wget: usamos o /dev/tcp do bash para chamar o health check
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/28880 && printf 'GET /q/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Frontend (Angular servido pelo nginx, que também faz o proxy de /v1 para o backend, inclusive o SSE)
+  # -------------------------------------------------------------------------
+  frontend:
+    build: ./frontend
+    image: rabbitmq-lab-frontend:latest
+    container_name: rabbitmq-lab-frontend
+    environment:
+      TZ: America/Cuiaba
+    ports:
+      - "127.0.0.1:25000:25000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:25000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  # /var/lib/rabbitmq de cada nó: banco de metadados (Khepri), mensagens persistentes, segmentos de stream
+  rabbitmq-1-dados:
+  rabbitmq-2-dados:
+  rabbitmq-3-dados:
